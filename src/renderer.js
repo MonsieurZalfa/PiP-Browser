@@ -9,7 +9,7 @@ const command = async (name, value) => {
 };
 $('address-form').addEventListener('submit', event => { event.preventDefault(); command('navigate', $('address').value); });
 $('address').addEventListener('input', () => $('address').setCustomValidity(''));
-for (const name of ['back', 'reload', 'new', 'close', 'video', 'compact', 'game', 'smaller', 'larger', 'reset-size', 'updates', 'sync', 'bookmark', 'bookmarks']) {
+for (const name of ['back', 'reload', 'new', 'close', 'video', 'compact', 'game', 'smaller', 'larger', 'reset-size', 'updates', 'sync', 'bookmark', 'bookmarks', 'diagnostics']) {
   $(name).addEventListener('click', () => command(name));
 }
 for (const handle of document.querySelectorAll('[data-edge]')) {
@@ -63,6 +63,9 @@ window.pip.onState(state => {
   $('bookmark').disabled = !state.canBookmark;
   $('video').setAttribute('aria-pressed', String(state.videoOnly));
   $('video').disabled = !state.videoSupported;
+  $('diagnostics').setAttribute('aria-pressed', String(Boolean(state.diagnostics?.enabled)));
+  $('diagnostics').title = state.diagnostics?.enabled ? 'Diagnostic vidéo actif · Copier le rapport dans ce menu' : 'Diagnostic vidéo · Activer l’enregistrement';
+  document.querySelector('.ratio').textContent = state.aspectRatio < 1 ? 'Portrait' : '16:9';
   for (const name of ['new', 'game', 'compact']) {
     const descriptions = { new: 'Nouvelle fenêtre', game: 'Laisser les clics traverser', compact: 'Masquer les commandes' };
     $(name).title = `${descriptions[name]} · ${state.shortcuts[name] || 'menu PiP près de l’horloge'}`;

@@ -19,7 +19,7 @@ async function until(check, label) {
 // Byte ranges let the fixture video seek like a real streaming server.
 const videoBytes = fs.readFileSync(path.join(__dirname, 'fixtures/flower.mp4'));
 function videoResponse(request) {
-  const match = /bytes=(d+)-(d*)/.exec(request.headers.get('range') || '');
+  const match = /bytes=(\d+)-(\d*)/.exec(request.headers.get('range') || '');
   if (!match) return new Response(videoBytes, { headers: { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'content-length': String(videoBytes.length) } });
   const start = Number(match[1]);
   const end = match[2] ? Math.min(Number(match[2]), videoBytes.length - 1) : videoBytes.length - 1;
@@ -47,7 +47,9 @@ app.whenReady().then(async () => {
     win.contentView.addChildView(view);
     view.setBounds({ x: 0, y: 0, width: 640, height: 360 });
     const page = view.webContents;
-    const js = code => page.executeJavaScript(code);
+    const js = code => page.executeJavaScript(code).catch(error => {
+      throw new Error(`Page evaluation failed: ${code}: ${error?.message || String(error)}`);
+    });
     await page.loadURL(`https://www.youtube.com/watch?v=${VIDEO}`);
     await until(() => js("document.querySelector('video').readyState >= 2"), 'fixture video ready');
     assert.equal(await js('typeof require'), 'undefined', 'the page must not get Electron access');
@@ -61,7 +63,7 @@ app.whenReady().then(async () => {
 
     // Remote state: paused at 3 s.
     page.send('pip:sync-apply', { videoId: VIDEO, playing: false, position: 3 });
-    await until(() => js("Math.abs(document.querySelector('video').currentTime - 3) < 0.3"), 'seek to room position');
+    await until(() => js("Math.abs(document.querySelector('video').currentTime - 3) < 0.3 && !document.querySelector('video').seeking && document.querySelector('video').readyState >= 2"), 'seek to room position completed');
     assert.equal(await js("document.querySelector('video').paused"), true);
 
     // Remote play: the page follows and does not echo it back.
@@ -81,7 +83,7 @@ app.whenReady().then(async () => {
 
     // Drift correction: a far local position is brought back to the room.
     page.send('pip:sync-apply', { videoId: VIDEO, playing: false, position: 1 });
-    await until(() => js("Math.abs(document.querySelector('video').currentTime - 1) < 0.3"), 'drift correction');
+    await until(() => js("Math.abs(document.querySelector('video').currentTime - 1) < 0.3 && !document.querySelector('video').seeking && document.querySelector('video').readyState >= 2"), 'drift correction completed');
 
     // Leaving the room stops all reports.
     page.send('pip:sync-apply', null);
@@ -141,8 +143,15 @@ app.whenReady().then(async () => {
     assert.deepEqual(commands[2], ['enqueue', 'https://youtu.be/aqz-KE-bpKQ']);
     assert.deepEqual(commands[3], ['play-item', 7]);
     await delay(300);
-    const image = await panel.webContents.capturePage();
-    fs.writeFileSync(path.resolve(__dirname, '../.runtime/sync-panel.png'), image.toPNG());
+    // This screenshot is a local artifact; all rendering/command assertions
+    // above remain mandatory even when Chromium cannot capture its surface.
+    try {
+      const image = await panel.webContents.capturePage();
+      fs.writeFileSync(path.resolve(__dirname, '../.runtime/sync-panel.png'), image.toPNG());
+    } catch (error) {
+      if (error.message !== 'UnknownVizError') throw error;
+      console.warn('Optional sync panel screenshot unavailable: UnknownVizError');
+    }
 
     console.log('SYNC SMOKE OK: page follows room state, no echo, local actions reported, panel rendering and commands.');
     app.exit(0);

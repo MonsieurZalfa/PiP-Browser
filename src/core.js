@@ -1,6 +1,7 @@
 const BAR_HEIGHT = 108;
 const FRAME_MARGIN = 6;
 const MIN_WIDTH = 384;
+const MIN_VIDEO_WIDTH = 160;
 const DEFAULT_URL = 'https://www.youtube.com/';
 
 function normalizeUrl(input) {
@@ -13,16 +14,20 @@ function normalizeUrl(input) {
   return url.href;
 }
 
-function heightForWidth(width, compact) {
-  return Math.round((width - FRAME_MARGIN * 2) * 9 / 16) + (compact ? FRAME_MARGIN : BAR_HEIGHT) + FRAME_MARGIN;
+function heightForWidth(width, compact, aspectRatio = 16 / 9) {
+  return Math.round((width - FRAME_MARGIN * 2) / aspectRatio) + (compact ? FRAME_MARGIN : BAR_HEIGHT) + FRAME_MARGIN;
+}
+
+function minimumWidth(compact, videoOnly) {
+  return compact && videoOnly ? MIN_VIDEO_WIDTH : MIN_WIDTH;
 }
 
 // Preserve the opposite edge while resizing from a top or left handle.
-function constrainResize(current, proposed, edge, compact) {
+function constrainResize(current, proposed, edge, compact, aspectRatio = 16 / 9, videoOnly = false) {
   const vertical = edge === 'top' || edge === 'bottom';
   const chrome = (compact ? FRAME_MARGIN : BAR_HEIGHT) + FRAME_MARGIN;
-  const width = Math.max(MIN_WIDTH, Math.round(vertical ? (proposed.height - chrome) * 16 / 9 + FRAME_MARGIN * 2 : proposed.width));
-  const height = heightForWidth(width, compact);
+  const width = Math.max(minimumWidth(compact, videoOnly), Math.round(vertical ? (proposed.height - chrome) * aspectRatio + FRAME_MARGIN * 2 : proposed.width));
+  const height = heightForWidth(width, compact, aspectRatio);
   return {
     x: edge.includes('left') ? current.x + current.width - width : proposed.x,
     y: edge.includes('top') ? current.y + current.height - height : proposed.y,
@@ -37,7 +42,7 @@ function sanitizeSavedWindow(saved = {}) {
   try { url = normalizeUrl(saved.url); } catch {}
   return {
     url,
-    width: Math.round(Math.max(MIN_WIDTH, Math.min(saved.layoutVersion === 2 ? 1600 : 800, Number(saved.width) || 640))),
+    width: Math.round(Math.max(minimumWidth(saved.layoutVersion === 2 && saved.compact === true, saved.videoOnly === true), Math.min(saved.layoutVersion === 2 ? 1600 : 800, Number(saved.width) || 640))),
     x: Number.isFinite(saved.x) ? saved.x : undefined,
     y: Number.isFinite(saved.y) ? saved.y : undefined,
     opacity: Math.max(0.2, Math.min(1, Number(saved.opacity) || 1)),
@@ -47,4 +52,4 @@ function sanitizeSavedWindow(saved = {}) {
   };
 }
 
-module.exports = { BAR_HEIGHT, FRAME_MARGIN, MIN_WIDTH, DEFAULT_URL, normalizeUrl, heightForWidth, constrainResize, sanitizeSavedWindow };
+module.exports = { BAR_HEIGHT, FRAME_MARGIN, MIN_WIDTH, MIN_VIDEO_WIDTH, minimumWidth, DEFAULT_URL, normalizeUrl, heightForWidth, constrainResize, sanitizeSavedWindow };

@@ -1,13 +1,14 @@
 const { app, BrowserWindow, WebContentsView, ipcMain, globalShortcut, Menu, Tray, screen, dialog, session, shell, safeStorage, clipboard } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const { BAR_HEIGHT, FRAME_MARGIN, MIN_WIDTH, normalizeUrl, heightForWidth, constrainResize, sanitizeSavedWindow } = require('./core');
+const { BAR_HEIGHT, FRAME_MARGIN, minimumWidth, normalizeUrl, heightForWidth, constrainResize, sanitizeSavedWindow } = require('./core');
 const { setPlayerMode, findPlayer } = require('./player-mode');
 const { createRightGesture } = require('./native-gestures');
 const { createUpdateManager } = require('./updates');
 const { createSyncManager, createFileStorage } = require('./sync');
 const { parseYoutubeVideo, watchUrl, sanitizeSyncSettings } = require('./sync-core');
 const { createBookmarkStore } = require('./bookmarks');
+const { createVideoDiagnostics, installPageDiagnostics } = require('./video-diagnostics');
 
 const windows = new Map();
 const shortcuts = {};
@@ -16,16 +17,20 @@ let tray, lastActive, saveTimer, quitting = false, gameMode = false, allHidden =
 const shellFile = path.join(__dirname, 'index.html');
 const isYoutube = url => { try { return /(^|\.)youtube\.com$/.test(new URL(url).hostname); } catch { return false; } };
 const isTwitch = url => { try { return /(^|\.)twitch\.tv$/.test(new URL(url).hostname); } catch { return false; } };
-const supportsVideo = url => isYoutube(url) || isTwitch(url);
+const isTiktok = url => { try { return /(^|\.)tiktok\.com$/.test(new URL(url).hostname); } catch { return false; } };
+const supportsVideo = url => isYoutube(url) || isTwitch(url) || isTiktok(url);
 const playerCode = enable => '(' + setPlayerMode.toString() + ')(' + JSON.stringify(enable) + ', ' + findPlayer.toString() + ')';
 const videoCSS = `
-  html:has([data-pip-browser-player]:popover-open), html:has([data-pip-browser-player]:popover-open) body { overflow: hidden !important; }
+  html:has([data-pip-browser-player]:popover-open), html:has([data-pip-browser-player]:popover-open) body,
+  html:has([data-pip-browser-shield]:popover-open), html:has([data-pip-browser-shield]:popover-open) body { overflow: hidden !important; }
   [data-pip-browser-player][popover]:popover-open {
     position: fixed !important; inset: 0 !important; margin: 0 !important;
     width: 100vw !important; height: 100vh !important;
     max-width: none !important; max-height: none !important;
     border: 0 !important; padding: 0 !important; transform: none !important;
     background: black !important; overflow: hidden !important;
+    display: block !important; opacity: 1 !important; visibility: visible !important;
+    pointer-events: auto !important;
   }
   [data-pip-browser-player]:popover-open::backdrop { background: black; }
   [data-pip-browser-player]:popover-open .html5-video-container,
@@ -33,9 +38,32 @@ const videoCSS = `
   [data-pip-browser-player]:popover-open .video-ref {
     position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important; max-height: none !important; max-width: none !important;
   }
-  [data-pip-browser-player]:popover-open video {
+  [data-pip-browser-player]:popover-open [data-pip-browser-fill] {
+    position: absolute !important; inset: 0 !important; margin: 0 !important;
+    width: 100% !important; height: 100% !important;
+    max-width: none !important; max-height: none !important;
+    transform: none !important; opacity: 1 !important; visibility: visible !important;
+  }
+  [data-pip-browser-player]:popover-open video,
+  video[data-pip-browser-player]:popover-open {
     width: 100% !important; height: 100% !important;
     left: 0 !important; top: 0 !important; object-fit: contain !important;
+    position: absolute !important; transform: none !important;
+    max-width: none !important; max-height: none !important;
+    opacity: 1 !important; visibility: visible !important;
+  }
+  [data-pip-browser-player]:popover-open tt-vod-sr-wrap { display: none !important; }
+  [data-pip-browser-player].tiktok-web-player:popover-open canvas,
+  [data-pip-browser-player].xgplayer-container:popover-open canvas { display: none !important; }
+  [data-pip-browser-player].tiktok-web-player:popover-open video,
+  [data-pip-browser-player].xgplayer-container:popover-open video { display: block !important; pointer-events: auto !important; }
+  [data-pip-browser-player][data-pip-browser-photo]:popover-open [data-pip-browser-photo-surface] {
+    width: 100% !important; height: 100% !important; max-height: none !important;
+  }
+  [data-pip-browser-player][data-pip-browser-photo]:popover-open img[data-pip-browser-photo-surface] {
+    width: 100% !important; height: 100% !important;
+    min-width: 0 !important; min-height: 0 !important;
+    max-width: 100% !important; max-height: 100% !important; object-fit: contain !important;
   }
 `;
 
@@ -63,6 +91,8 @@ function update(record) {
     canGoBack: wc.navigationHistory.canGoBack(),
     youtube: isYoutube(wc.getURL()),
     videoSupported: supportsVideo(wc.getURL()),
+    aspectRatio: record.aspectRatio || 16 / 9,
+    diagnostics: { enabled: record.diagnostics.enabled, hasData: record.diagnostics.hasData },
     shortcuts,
     updates: updateManager?.state,
     sync: { enabled: Boolean(syncManager?.state.enabled), active: record.win.id === syncTargetId, inRoom: Boolean(syncManager?.state.room) },
@@ -72,17 +102,42 @@ function layout(record) {
   const [width, height] = record.win.getContentSize();
   const top = record.state.compact ? FRAME_MARGIN : BAR_HEIGHT;
   // Fractional Windows display scaling can round native client bounds by 1–2 px.
-  // Fit the browser view itself to an exact 16:9 rectangle inside those bounds.
-  const videoWidth = Math.max(1, Math.min(width - FRAME_MARGIN * 2, Math.floor(Math.max(1, height - top - FRAME_MARGIN) * 16 / 9)));
-  const videoHeight = Math.round(videoWidth * 9 / 16);
+  // Fit the browser view to the current media ratio inside those bounds.
+  const ratio = record.aspectRatio || 16 / 9;
+  const videoWidth = Math.max(1, Math.min(width - FRAME_MARGIN * 2, Math.floor(Math.max(1, height - top - FRAME_MARGIN) * ratio)));
+  const videoHeight = Math.round(videoWidth / ratio);
   record.view.setBounds({ x: Math.floor((width - videoWidth) / 2), y: top, width: videoWidth, height: videoHeight });
+  const wc = record.view.webContents;
+  if (!wc.isDestroyed() && record.state.videoOnly && isTiktok(wc.getURL())) {
+    // Preserve the browser viewport used by TikTok's visibility observers, not
+    // just CSS widths. An overflowing desktop feed is clipped by the actual
+    // viewport at small sizes, so its next post never becomes active. Scale a
+    // per-view desktop viewport into this window without changing site zoom
+    // (which Electron shares between windows of the same origin).
+    const virtualWidth = Math.max(videoWidth, record.tiktokViewportWidth || 640);
+    const scale = videoWidth / virtualWidth;
+    const viewport = { width: virtualWidth, height: Math.round(videoHeight / scale), scale };
+    if (JSON.stringify(record.tiktokViewport) !== JSON.stringify(viewport)) {
+      wc.enableDeviceEmulation({ screenPosition: 'desktop', screenSize: { width: 0, height: 0 }, viewPosition: { x: 0, y: 0 },
+        deviceScaleFactor: 0, viewSize: { width: viewport.width, height: viewport.height }, scale });
+      record.tiktokViewport = viewport;
+    }
+  } else if (!wc.isDestroyed() && record.tiktokViewport) {
+    wc.disableDeviceEmulation();
+    delete record.tiktokViewport;
+    delete record.tiktokViewportWidth;
+  }
 }
 function setWidth(record, requested) {
   const work = screen.getDisplayMatching(record.win.getBounds()).workArea;
   const chrome = (record.state.compact ? FRAME_MARGIN : BAR_HEIGHT) + FRAME_MARGIN;
-  const maxWidth = Math.min(work.width, Math.floor((work.height - chrome) * 16 / 9) + FRAME_MARGIN * 2);
-  const width = Math.round(Math.max(MIN_WIDTH, Math.min(requested, maxWidth)));
-  record.size = { width, height: heightForWidth(width, record.state.compact) };
+  const maxWidth = Math.min(work.width, Math.floor((work.height - chrome) * (record.aspectRatio || 16 / 9)) + FRAME_MARGIN * 2);
+  const minWidth = minimumWidth(record.state.compact, record.state.videoOnly);
+  const width = Math.round(Math.max(minWidth, Math.min(requested, maxWidth)));
+  // On small/high-DPI displays retain room for the toolbar and fit the video
+  // inside the remaining height, even when the minimum width is wider than it.
+  record.win.setMinimumSize(minWidth, Math.min(work.height, heightForWidth(minWidth, record.state.compact, record.aspectRatio)));
+  record.size = { width, height: Math.min(work.height, heightForWidth(width, record.state.compact, record.aspectRatio)) };
   record.win.setContentSize(record.size.width, record.size.height);
   layout(record);
   scheduleSave();
@@ -97,7 +152,7 @@ function resizeWindow(record, point) {
     width: start.bounds.width + (start.edge.includes('left') ? -dx : dx),
     height: start.bounds.height + (start.edge.includes('top') ? -dy : dy),
   };
-  const next = constrainResize(start.bounds, proposed, start.edge, record.state.compact);
+  const next = constrainResize(start.bounds, proposed, start.edge, record.state.compact, record.aspectRatio, record.state.videoOnly);
   record.size = { width: next.width, height: next.height };
   // Each move is calculated from the pointer-down bounds, never from a rounded
   // intermediate Windows rectangle. This also allows reversing a drag to shrink.
@@ -113,14 +168,57 @@ function moveWindow(record, point) {
   record.win.setBounds({ ...start.bounds, x: Math.round(start.bounds.x + point.x - start.x), y: Math.round(start.bounds.y + point.y - start.y) });
 }
 function setCompact(record, compact) {
+  if (record.state.compact && record.state.videoOnly && !compact) record.compactVideoWidth = record.size.width;
   record.state.compact = compact;
-  const { width } = record.size;
-  record.size = { width, height: heightForWidth(width, compact) };
-  record.win.setMinimumSize(MIN_WIDTH, heightForWidth(MIN_WIDTH, compact));
-  record.win.setContentSize(record.size.width, record.size.height);
-  layout(record);
+  const width = compact && record.state.videoOnly ? (record.compactVideoWidth ?? record.size.width) : record.size.width;
+  if (compact || !record.state.videoOnly) delete record.compactVideoWidth;
+  setWidth(record, width);
   update(record);
   scheduleSave();
+}
+async function refreshAspectRatio(record) {
+  const wc = record.view.webContents;
+  if (record.readingRatio || wc.isDestroyed() || record.win.isDestroyed()) return;
+  record.readingRatio = true;
+  let requiresBrowser = false;
+  try {
+    const enabled = record.state.videoOnly && supportsVideo(wc.getURL());
+    const measured = enabled ? await wc.executeJavaScript(`(() => {
+      const mode = window[Symbol.for('pip-browser.video-mode')];
+      mode?.repair();
+      if (mode?.requiresBrowser?.()) return 'browser-required';
+      const video = mode?.video();
+      const ratio = mode?.photoRatio?.() ?? (video?.videoWidth && video?.videoHeight ? video.videoWidth / video.videoHeight : null);
+      const shorts = /(^|\\.)youtube\\.com$/.test(location.hostname) && location.pathname.startsWith('/shorts');
+      return shorts ? 9 / 16 : ratio;
+    })()`) : 16 / 9;
+    if (record.win.isDestroyed()) return;
+    if (measured === 'browser-required') { requiresBrowser = true; return; }
+    if (enabled && measured === null) return;
+    const ratio = Number.isFinite(measured) && measured >= .25 && measured < 1 ? measured : 16 / 9;
+    if (enabled !== Boolean(record.state.videoOnly && supportsVideo(wc.getURL()))) return;
+    if (Math.abs(ratio - (record.aspectRatio || 16 / 9)) < .001) return;
+    if (ratio < 1 && !record.landscapeWidth) record.landscapeWidth = record.size.width;
+    record.aspectRatio = ratio;
+    const width = ratio >= 1 ? (record.landscapeWidth || record.size.width) : record.size.width;
+    if (ratio >= 1) delete record.landscapeWidth;
+    setWidth(record, width);
+    const work = screen.getDisplayMatching(record.win.getBounds()).workArea;
+    const bounds = record.win.getBounds();
+    record.win.setPosition(Math.round(Math.max(work.x, Math.min(bounds.x, work.x + work.width - bounds.width))), Math.round(Math.max(work.y, Math.min(bounds.y, work.y + work.height - bounds.height))));
+    update(record);
+  } catch { /* Navigation may destroy the execution context before metadata arrives. */ }
+  finally {
+    record.readingRatio = false;
+    if (requiresBrowser && !record.browserRestore && !record.win.isDestroyed()) {
+      record.browserRestore = queueModeChange(record, async () => {
+        if (record.win.isDestroyed() || !record.state.videoOnly) return;
+        record.state.videoOnly = false;
+        await applyVideo(record);
+        setCompact(record, false);
+      }).catch(error => console.warn('Fenêtre TikTok :', error.message)).finally(() => { record.browserRestore = null; });
+    }
+  }
 }
 async function applyVideo(record) {
   const wc = record.view.webContents;
@@ -129,12 +227,18 @@ async function applyVideo(record) {
     // The browser top layer escapes YouTube's ancestor clipping/compositing
     // contexts without moving the player node or recreating its video surface.
     if (enable && !record.cssKey) record.cssKey = await wc.insertCSS(videoCSS);
+    if (enable && isTiktok(wc.getURL()) && !record.tiktokViewportWidth) {
+      record.tiktokViewportWidth = await wc.executeJavaScript('Math.max(640, innerWidth)');
+    }
     await wc.executeJavaScript(playerCode(enable), true);
+    await refreshAspectRatio(record);
+    setWidth(record, record.size.width);
     if (!enable && record.cssKey) { await wc.removeInsertedCSS(record.cssKey); record.cssKey = null; }
   } catch (error) {
     await wc.executeJavaScript(playerCode(false)).catch(() => {});
     if (record.cssKey) { await wc.removeInsertedCSS(record.cssKey).catch(() => {}); record.cssKey = null; }
     record.state.videoOnly = false;
+    setWidth(record, record.size.width);
     update(record);
     throw error;
   }
@@ -143,6 +247,65 @@ function queueModeChange(record, change) {
   const task = (record.modeTask || Promise.resolve()).then(change);
   record.modeTask = task.catch(() => {});
   return task;
+}
+
+const diagnosticPageCode = `(() => { (${installPageDiagnostics.toString()})(true); return window[Symbol.for('pip-browser.video-diagnostics')].drain(); })()`;
+const stopDiagnosticPageCode = `(${installPageDiagnostics.toString()})(false)`;
+async function stopVideoDiagnosticPage(record) {
+  if (record.view.webContents.isDestroyed()) return;
+  let timeout;
+  try {
+    await Promise.race([record.view.webContents.executeJavaScript(stopDiagnosticPageCode).catch(() => {}), new Promise(resolve => { timeout = setTimeout(resolve, 1500); })]);
+  } finally { clearTimeout(timeout); }
+}
+async function captureVideoDiagnostic(record) {
+  if (!record.diagnostics.enabled || record.view.webContents.isDestroyed()) return;
+  if (!record.diagnosticCapture) {
+    record.diagnosticCapture = record.view.webContents.executeJavaScript(diagnosticPageCode)
+      .then(packet => record.diagnostics.ingest(packet))
+      .catch(error => record.diagnostics.record('capture.error', { name: error.name }))
+      .finally(() => { record.diagnosticCapture = null; });
+  }
+  let timeout;
+  try {
+    await Promise.race([record.diagnosticCapture, new Promise(resolve => {
+      timeout = setTimeout(() => { record.diagnostics.record('capture.pending', {}); resolve(); }, 1500);
+    })]);
+  } finally { clearTimeout(timeout); }
+}
+async function toggleVideoDiagnostic(record) {
+  if (record.diagnostics.enabled) {
+    await captureVideoDiagnostic(record);
+    record.diagnostics.stop();
+    await stopVideoDiagnosticPage(record);
+  } else {
+    record.diagnostics.start();
+    await captureVideoDiagnostic(record);
+  }
+  update(record); rebuildMenu();
+}
+async function copyVideoDiagnostic(record) {
+  if (!record.diagnostics.enabled && !record.diagnostics.hasData) return { error: 'Active le diagnostic avant de copier un rapport.' };
+  await captureVideoDiagnostic(record);
+  const report = record.diagnostics.report({ appVersion: app.getVersion(), electron: process.versions.electron, platform: process.platform,
+    window: { id: record.win.id, bounds: record.win.getBounds(), size: record.size, viewBounds: record.view.getBounds(), tiktokViewport: record.tiktokViewport || null, compact: record.state.compact, videoOnly: record.state.videoOnly, aspectRatio: record.aspectRatio, gameMode },
+    url: record.view.webContents.getURL(), capturePending: Boolean(record.diagnosticCapture) });
+  clipboard.writeText(report);
+  return { copied: true };
+}
+function videoDiagnosticMenu(record) {
+  if (!record) return [{ label: 'Aucune fenêtre active', enabled: false }];
+  const run = action => () => action().catch(error => console.warn('Diagnostic vidéo :', error.message));
+  return [
+    { label: 'Activer le diagnostic vidéo', type: 'checkbox', checked: record.diagnostics.enabled, click: run(() => toggleVideoDiagnostic(record)) },
+    { label: 'Copier le rapport de diagnostic', enabled: record.diagnostics.enabled || record.diagnostics.hasData, click: run(() => copyVideoDiagnostic(record)) },
+    { label: 'Effacer le rapport', enabled: record.diagnostics.hasData, click: run(async () => {
+      if (record.diagnostics.enabled) await stopVideoDiagnosticPage(record);
+      record.diagnostics.clear();
+      await captureVideoDiagnostic(record);
+      update(record); rebuildMenu();
+    }) },
+  ];
 }
 function toggleVideoCompact(record) {
   return queueModeChange(record, async () => {
@@ -248,6 +411,7 @@ function rebuildMenu() {
     { label: `Récupérer toutes les fenêtres${shortcutLabel('recover')}`, click: recover },
     { label: 'Synchro guilde…', click: () => openSync(targetWindow()) },
     { label: 'Favoris', submenu: bookmarkMenu(targetWindow()) },
+    { label: 'Diagnostic vidéo', submenu: videoDiagnosticMenu(targetWindow()) },
     { type: 'separator' },
     ...[...windows.values()].map(record => ({ label: (record.view.webContents.getTitle() || 'YouTube').slice(0, 70), click: () => {
       if (gameMode) setGame(false);
@@ -361,16 +525,18 @@ function createWindow(saved) {
   if (windows.size >= 12) return;
   if (gameMode) setGame(false);
   const state = sanitizeSavedWindow(saved);
-  const work = screen.getDisplayMatching({ x: state.x ?? 0, y: state.y ?? 0, width: state.width, height: heightForWidth(state.width, state.compact) }).workArea;
-  state.width = Math.max(MIN_WIDTH, Math.min(state.width, work.width, Math.floor((work.height - (state.compact ? FRAME_MARGIN : BAR_HEIGHT) - FRAME_MARGIN) * 16 / 9) + FRAME_MARGIN * 2));
-  const height = heightForWidth(state.width, state.compact);
+  const minWidth = minimumWidth(state.compact, state.videoOnly);
+  const aspectRatio = state.videoOnly && isYoutube(state.url) && new URL(state.url).pathname.startsWith('/shorts') ? 9 / 16 : 16 / 9;
+  const work = screen.getDisplayMatching({ x: state.x ?? 0, y: state.y ?? 0, width: state.width, height: heightForWidth(state.width, state.compact, aspectRatio) }).workArea;
+  state.width = Math.max(minWidth, Math.min(state.width, work.width, Math.floor((work.height - (state.compact ? FRAME_MARGIN : BAR_HEIGHT) - FRAME_MARGIN) * aspectRatio) + FRAME_MARGIN * 2));
+  const height = Math.min(work.height, heightForWidth(state.width, state.compact, aspectRatio));
   const offset = windows.size * 36;
   const x = Math.round(Math.max(work.x, Math.min(state.x ?? work.x + 40 + offset, work.x + work.width - state.width)));
   const y = Math.round(Math.max(work.y, Math.min(state.y ?? work.y + 40 + offset, work.y + work.height - height)));
   const win = new BrowserWindow({
     icon: path.join(__dirname, '../assets/icon.ico'),
     x, y, width: state.width, height, frame: false, thickFrame: false, resizable: false, useContentSize: true,
-    minWidth: MIN_WIDTH, minHeight: heightForWidth(MIN_WIDTH, state.compact),
+    minWidth, minHeight: Math.min(work.height, heightForWidth(minWidth, state.compact, aspectRatio)),
     alwaysOnTop: true, show: false, transparent: true, hasShadow: false, backgroundColor: '#00000000', opacity: state.opacity,
     maximizable: false, fullscreenable: false, autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), nodeIntegration: false, contextIsolation: true, sandbox: true, disableHtmlFullscreenWindowResize: true },
@@ -380,7 +546,10 @@ function createWindow(saved) {
     nodeIntegration: false, contextIsolation: true, sandbox: true, backgroundThrottling: false,
     disableHtmlFullscreenWindowResize: true, partition: 'persist:browsing',
   } });
-  const record = { win, view, state, size: { width: state.width, height } };
+  const record = { win, view, state, aspectRatio, size: { width: state.width, height }, diagnostics: createVideoDiagnostics() };
+  const ratioTimer = setInterval(() => { refreshAspectRatio(record); captureVideoDiagnostic(record); }, 750);
+  ratioTimer.unref();
+  win.once('closed', () => clearInterval(ratioTimer));
   windows.set(win.id, record);
   lastActive = win.id;
   win.contentView.addChildView(view);
@@ -396,6 +565,7 @@ function createWindow(saved) {
   });
   wc.on('blur', nativeGesture.cancel);
   wc.on('before-mouse-event', (event, mouse) => {
+    if (record.diagnostics.enabled && mouse.type === 'mouseWheel') record.diagnostics.record('input.native-wheel', { x: mouse.x, y: mouse.y, deltaX: mouse.deltaX, deltaY: mouse.deltaY });
     if (!gameMode && isTwitch(wc.getURL())) { nativeGesture.handle(event, mouse); return; }
     if (!gameMode && mouse.type === 'contextMenu') event.preventDefault();
   });
@@ -406,23 +576,35 @@ function createWindow(saved) {
     try { createWindow({ url: normalizeUrl(url) }); } catch {}
     return { action: 'deny' };
   });
-  for (const event of ['did-navigate', 'did-navigate-in-page', 'did-stop-loading']) wc.on(event, () => { update(record); scheduleSave(); });
+  for (const event of ['did-navigate', 'did-navigate-in-page', 'did-stop-loading']) wc.on(event, () => { layout(record); update(record); scheduleSave(); });
+  for (const event of ['did-navigate', 'did-navigate-in-page']) wc.on(event, () => record.diagnostics.record('browser.' + event, { url: wc.getURL() }));
   wc.on('page-title-updated', () => { update(record); rebuildMenu(); if (win.id === syncTargetId) sendSyncState(); });
   wc.on('did-navigate-in-page', (_event, _url, isMainFrame) => { if (isMainFrame && win.id === syncTargetId) { sendSyncTarget(record); sendSyncState(); } });
   wc.on('did-finish-load', () => {
     record.cssKey = null;
+    // Chromium can reset device emulation on a full document load. Reapply it
+    // before measuring/freezing the new feed, even if the native size is equal.
+    if (record.state.videoOnly && isTiktok(wc.getURL())) {
+      delete record.tiktokViewport;
+      layout(record);
+    }
+    captureVideoDiagnostic(record);
     if (win.id === syncTargetId) sendSyncTarget(record);
     if (record.state.videoOnly) applyVideo(record).catch(error => console.warn('Mode vidéo :', error.message));
   });
   wc.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
+    record.diagnostics.record('browser.load-failed', { code, url, isMainFrame });
     if (isMainFrame && code !== -3) dialog.showMessageBox(win, { type: 'error', message: 'Impossible de charger la page', detail: `${url}\n${description}\nVérifie ta connexion ou utilise une autre adresse.` });
   });
-  wc.on('render-process-gone', () => dialog.showMessageBox(win, { type: 'error', message: 'Le navigateur de cette fenêtre s’est arrêté.', detail: 'Utilise ↻ pour recharger la page.' }));
+  wc.on('render-process-gone', (_event, details) => {
+    record.diagnostics.record('browser.renderer-gone', { reason: details.reason, exitCode: details.exitCode });
+    dialog.showMessageBox(win, { type: 'error', message: 'Le navigateur de cette fenêtre s’est arrêté.', detail: 'Utilise ↻ pour recharger la page.' });
+  });
   wc.loadURL(state.url).catch(() => {});
   win.once('ready-to-show', () => { if (!allHidden) win.show(); win.setAlwaysOnTop(true, 'screen-saver'); update(record); });
   win.on('show', () => { if (allHidden) { allHidden = false; rebuildMenu(); } });
-  win.on('focus', () => { lastActive = win.id; win.setAlwaysOnTop(true, 'screen-saver'); });
-  wc.on('focus', () => { lastActive = win.id; });
+  win.on('focus', () => { lastActive = win.id; win.setAlwaysOnTop(true, 'screen-saver'); rebuildMenu(); });
+  wc.on('focus', () => { lastActive = win.id; rebuildMenu(); });
   win.on('resize', () => { layout(record); scheduleSave(); });
   win.on('move', scheduleSave);
   win.on('closed', () => {
@@ -442,7 +624,11 @@ ipcMain.handle('pip:command', async (event, name, value) => {
   if (!record || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) return;
   try {
     const wc = record.view.webContents;
+    record.diagnostics.record('app.command', { name });
     switch (name) {
+      case 'diagnostics': Menu.buildFromTemplate(videoDiagnosticMenu(record)).popup({ window: win }); break;
+      case 'diagnostics-toggle': await toggleVideoDiagnostic(record); break;
+      case 'diagnostics-copy': return await copyVideoDiagnostic(record);
       case 'updates': await updateManager?.act(); break;
       case 'ready': update(record); break;
       case 'bookmark':

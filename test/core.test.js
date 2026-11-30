@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { normalizeUrl, constrainResize, heightForWidth, sanitizeSavedWindow } = require('../src/core');
+const { normalizeUrl, constrainResize, heightForWidth, sanitizeSavedWindow, minimumWidth } = require('../src/core');
 
 test('navigation accepts website addresses and rejects local or executable protocols', () => {
   assert.equal(normalizeUrl('youtube.com/watch?v=abc'), 'https://youtube.com/watch?v=abc');
@@ -36,4 +36,32 @@ test('upgrade makes oversized legacy windows manageable without losing their URL
   assert.equal(restored.compact, false);
   assert.equal(restored.url, 'https://www.youtube.com/watch?v=abc');
   assert.equal(sanitizeSavedWindow({ width: 1200, layoutVersion: 2 }).width, 1200);
+});
+
+
+test('portrait resize preserves the media ratio and opposite edges', () => {
+  for (const ratio of [9 / 16, 3 / 4]) for (const compact of [false, true]) {
+    const current = { x: 100, y: 100, width: 400, height: heightForWidth(400, compact, ratio) };
+    for (const edge of ['left', 'right', 'top', 'bottom', 'top-left', 'bottom-right']) {
+      const result = constrainResize(current, { x: 70, y: 80, width: 450, height: 850 }, edge, compact, ratio);
+      assert.equal(result.height, heightForWidth(result.width, compact, ratio));
+      if (edge.includes('left')) assert.equal(result.x + result.width, current.x + current.width);
+      if (edge.includes('top')) assert.equal(result.y + result.height, current.y + current.height);
+    }
+  }
+});
+
+test('small video windows retain their size on resize and restart, with room for normal controls', () => {
+  assert.equal(minimumWidth(true, true), 160);
+  for (const [compact, video] of [[false, true], [true, false], [false, false]]) assert.equal(minimumWidth(compact, video), 384);
+  for (const edge of ['left', 'right', 'top', 'bottom', 'top-left', 'bottom-right']) {
+    const current = { x: 100, y: 100, width: 300, height: heightForWidth(300, true, 9 / 16) };
+    const resized = constrainResize(current, { x: 100, y: 100, width: 1, height: 1 }, edge, true, 9 / 16, true);
+    assert.equal(resized.width, 160);
+    assert.equal(resized.height, 275);
+    if (edge.includes('left')) assert.equal(resized.x + resized.width, current.x + current.width);
+    if (edge.includes('top')) assert.equal(resized.y + resized.height, current.y + current.height);
+  }
+  assert.equal(sanitizeSavedWindow({ width: 160, compact: true, videoOnly: true, layoutVersion: 2 }).width, 160);
+  assert.equal(sanitizeSavedWindow({ width: 160, compact: false, videoOnly: true, layoutVersion: 2 }).width, 384);
 });
