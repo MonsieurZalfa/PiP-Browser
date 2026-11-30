@@ -101,6 +101,15 @@ app.whenReady().then(async () => {
     } });
     await panel.loadFile(path.join(__dirname, '../src/sync.html'));
     const ui = code => panel.webContents.executeJavaScript(code);
+    async function capturePanel(name) {
+      try {
+        const image = await panel.webContents.capturePage();
+        fs.writeFileSync(path.resolve(__dirname, '../.runtime', name), image.toPNG());
+      } catch (error) {
+        if (error.message !== 'UnknownVizError') throw error;
+        console.warn('Optional sync panel screenshot unavailable: UnknownVizError');
+      }
+    }
     assert.equal(await ui('typeof require'), 'undefined');
     const base = { configured: true, enabled: true, status: 'ready', message: '', user: { id: 'u', name: 'Zalfa' }, rooms: [], room: null, queue: [], viewers: [], window: null };
     panel.webContents.send('pip:sync-state', { ...base, enabled: false });
@@ -108,9 +117,27 @@ app.whenReady().then(async () => {
     panel.webContents.send('pip:sync-state', { ...base, status: 'signed-out' });
     await until(() => ui("!document.getElementById('signed-out').hidden"), 'sign-in panel');
     await ui("document.getElementById('sign-in').click()");
-    panel.webContents.send('pip:sync-state', { ...base, rooms: [{ id: 'ABC234', name: '<img src=x onerror=alert(1)>', video_title: null, playing: false }] });
+    const longTitle = 'Zelda – Concert pour orchestre, enregistrement intégral et rappels';
+    panel.webContents.send('pip:sync-state', { ...base, rooms: [
+      { id: 'ABC234', name: 'Mario', video_title: longTitle, playing: true },
+      { id: 'DEF345', name: 'Le petit café gourmand-croquant', video_title: 'DJ_Dave · Live aux Nuits Sonores : ' + longTitle, playing: true },
+      { id: 'XYZ567', name: 'Test STO', video_title: 'Simple and Clean · Version pour piano', playing: true },
+    ] });
     await until(() => ui("!document.getElementById('lobby').hidden"), 'lobby');
-    assert.equal(await ui("document.querySelector('#rooms li .grow').textContent"), '<img src=x onerror=alert(1)>', 'names are shown as text');
+    for (const width of [440, 300]) {
+      panel.setContentSize(width, 620);
+      await until(async () => Math.abs(await ui('innerWidth') - width) <= 2, 'panel width ' + width);
+      assert.equal(await ui('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true, 'long room titles must not cause horizontal scrolling');
+      assert.equal(await ui("[...document.querySelectorAll('#rooms button')].every(button => button.getBoundingClientRect().right <= document.documentElement.clientWidth)"), true, 'all Join buttons must remain in view');
+      if (width === 440) {
+        await delay(200);
+        await capturePanel('sync-lobby.png');
+      }
+    }
+    await ui("document.querySelector('#rooms li:last-child button').click()");
+    await until(() => commands.some(([name]) => name === 'join-room'), 'recent room joins on click');
+    panel.webContents.send('pip:sync-state', { ...base, rooms: [{ id: 'ABC234', name: '<img src=x onerror=alert(1)>', video_title: null, playing: false }] });
+    await until(() => ui("document.querySelector('#rooms .room-details span').textContent === '<img src=x onerror=alert(1)>'"), 'names are shown as text');
     assert.equal(await ui("document.querySelectorAll('#rooms img').length"), 0, 'names must never become HTML');
     panel.webContents.send('pip:sync-state', { ...base,
       room: { id: 'ABC234', name: 'Soirée', videoId: VIDEO, title: 'Une vidéo', playing: true, mine: false },
@@ -139,19 +166,14 @@ app.whenReady().then(async () => {
     await ui("document.getElementById('queue-url').value = 'https://youtu.be/aqz-KE-bpKQ'; document.getElementById('queue-form').requestSubmit()");
     await ui("document.querySelector('#queue li button').click()");
     await delay(200);
-    assert.deepEqual(commands.map(([name]) => name), ['ready', 'sign-in', 'enqueue', 'play-item']);
-    assert.deepEqual(commands[2], ['enqueue', 'https://youtu.be/aqz-KE-bpKQ']);
-    assert.deepEqual(commands[3], ['play-item', 7]);
+    assert.deepEqual(commands.map(([name]) => name), ['ready', 'sign-in', 'join-room', 'enqueue', 'play-item']);
+    assert.deepEqual(commands[2], ['join-room', 'XYZ567']);
+    assert.deepEqual(commands[3], ['enqueue', 'https://youtu.be/aqz-KE-bpKQ']);
+    assert.deepEqual(commands[4], ['play-item', 7]);
     await delay(300);
     // This screenshot is a local artifact; all rendering/command assertions
     // above remain mandatory even when Chromium cannot capture its surface.
-    try {
-      const image = await panel.webContents.capturePage();
-      fs.writeFileSync(path.resolve(__dirname, '../.runtime/sync-panel.png'), image.toPNG());
-    } catch (error) {
-      if (error.message !== 'UnknownVizError') throw error;
-      console.warn('Optional sync panel screenshot unavailable: UnknownVizError');
-    }
+    await capturePanel('sync-panel.png');
 
     console.log('SYNC SMOKE OK: page follows room state, no echo, local actions reported, panel rendering and commands.');
     app.exit(0);

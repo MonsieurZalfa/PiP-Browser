@@ -1,0 +1,65 @@
+:root { background: transparent; }
+body { overflow: hidden; }
+.panel {
+  --panel: var(--elevated);
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-width: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--panel-radius);
+  background: var(--panel);
+  padding: var(--s8);
+  animation: appear 120ms ease-out;
+}
+@keyframes appear { from { opacity: .72; } }
+header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 0 var(--s4) var(--s6);
+  border-bottom: 1px solid var(--border-strong);
+  gap: var(--s8);
+}
+h1 { font: 600 16px/1.2 var(--display); margin: 0; }
+h1:focus { outline: none; }
+#controls { display: grid; align-content: start; min-height: 0; overflow: auto; padding: var(--s4); }
+#message { margin: var(--s4); color: var(--warning); font-size: 12px; }
+.action {
+  display: flex;
+  align-items: center;
+  gap: var(--s8);
+  width: 100%;
+  text-align: left;
+  color: var(--text);
+  min-height: 31px;
+}
+.action > .icon { color: var(--secondary); }
+.action > span { min-width: 0; flex: 1; }
+.action[aria-pressed="true"], .action[aria-checked="true"] { background: var(--accent-subtle); }
+.action[aria-pressed="true"] > .icon, .action[aria-checked="true"] > .icon { color: var(--accent); }
+.mark { visibility: hidden; }
+[aria-pressed="true"] > .mark, [aria-checked="true"] > .mark { visibility: visible; }
+kbd { color: var(--muted); white-space: nowrap; font: 10px var(--mono); }
+hr { width: 100%; border: 0; border-top: 1px solid var(--border-strong); margin: var(--s4) 0; }
+.hint { color: var(--secondary); font-size: 12px; margin: var(--s4) var(--s6) var(--s8); line-height: 1.45; }
+.bookmark-list { list-style: none; display: grid; gap: var(--s4); padding: 0; margin: 0; min-width: 0; }
+.bookmark-list li { display: flex; align-items: center; gap: var(--s2); padding: var(--s2); border-radius: var(--radius); background: var(--surface); }
+.bookmark-list li .action { min-width: 0; flex: 1; min-height: 42px; }
+.bookmark-list img { width: 16px; height: 16px; object-fit: contain; }
+.bookmark-details { display: grid; gap: var(--s2); }
+.bookmark-details > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bookmark-details small { color: var(--secondary); font-size: 11px; }
+.accent-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); margin: var(--s4) 0; }
+.accent-grid .action { border-color: var(--border-strong); padding-inline: var(--s6); }
+.accent-grid .action { gap: var(--s6); font-size: 12px; }
+.swatch { width: 14px; height: 14px; border-radius: 50%; flex: none !important; }
+.range-row { display: flex; align-items: center; gap: var(--s8); padding: var(--s4) var(--s6); margin: var(--s4) 0; }
+.range-row .range { flex: 1; }
+.sizes { margin: var(--s4) var(--s6); display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--s4) var(--s8); }
+.sizes dt { color: var(--secondary); font-size: 12px; }
+.sizes dd { margin: 0; font-size: 11px; text-align: right; }
+.size-actions { display: flex; gap: var(--s4); margin-top: var(--s4); }
+.size-actions button { flex: 1; justify-content: center; background: var(--surface); }
+.size-actions button:first-child, .size-actions button:last-child { flex: 0 0 40px; }

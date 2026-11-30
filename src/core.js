@@ -1,4 +1,5 @@
-const BAR_HEIGHT = 108;
+const BAR_HEIGHT = 48;
+const DOCK_HEIGHT = 54;
 const FRAME_MARGIN = 6;
 const MIN_WIDTH = 384;
 const MIN_VIDEO_WIDTH = 160;
@@ -15,7 +16,11 @@ function normalizeUrl(input) {
 }
 
 function heightForWidth(width, compact, aspectRatio = 16 / 9) {
-  return Math.round((width - FRAME_MARGIN * 2) / aspectRatio) + (compact ? FRAME_MARGIN : BAR_HEIGHT) + FRAME_MARGIN;
+  return Math.round((width - FRAME_MARGIN * 2) / aspectRatio) + chromeHeight(compact);
+}
+
+function chromeHeight(compact) {
+  return compact ? FRAME_MARGIN * 2 : BAR_HEIGHT + DOCK_HEIGHT;
 }
 
 function minimumWidth(compact, videoOnly) {
@@ -25,7 +30,7 @@ function minimumWidth(compact, videoOnly) {
 // Preserve the opposite edge while resizing from a top or left handle.
 function constrainResize(current, proposed, edge, compact, aspectRatio = 16 / 9, videoOnly = false) {
   const vertical = edge === 'top' || edge === 'bottom';
-  const chrome = (compact ? FRAME_MARGIN : BAR_HEIGHT) + FRAME_MARGIN;
+  const chrome = chromeHeight(compact);
   const width = Math.max(minimumWidth(compact, videoOnly), Math.round(vertical ? (proposed.height - chrome) * aspectRatio + FRAME_MARGIN * 2 : proposed.width));
   const height = heightForWidth(width, compact, aspectRatio);
   return {
@@ -46,10 +51,11 @@ function sanitizeSavedWindow(saved = {}) {
     x: Number.isFinite(saved.x) ? saved.x : undefined,
     y: Number.isFinite(saved.y) ? saved.y : undefined,
     opacity: Math.max(0.2, Math.min(1, Number(saved.opacity) || 1)),
+    pinned: saved.pinned !== false,
     compact: saved.layoutVersion === 2 && saved.compact === true,
     videoOnly: saved.videoOnly === true,
     layoutVersion: 2,
   };
 }
 
-module.exports = { BAR_HEIGHT, FRAME_MARGIN, MIN_WIDTH, MIN_VIDEO_WIDTH, minimumWidth, DEFAULT_URL, normalizeUrl, heightForWidth, constrainResize, sanitizeSavedWindow };
+module.exports = { BAR_HEIGHT, DOCK_HEIGHT, FRAME_MARGIN, MIN_WIDTH, MIN_VIDEO_WIDTH, minimumWidth, DEFAULT_URL, normalizeUrl, heightForWidth, chromeHeight, constrainResize, sanitizeSavedWindow };

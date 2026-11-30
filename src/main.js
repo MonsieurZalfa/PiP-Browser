@@ -1,7 +1,7 @@
 const { app, BrowserWindow, WebContentsView, ipcMain, globalShortcut, Menu, Tray, screen, dialog, session, shell, safeStorage, clipboard } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const { BAR_HEIGHT, FRAME_MARGIN, minimumWidth, normalizeUrl, heightForWidth, constrainResize, sanitizeSavedWindow } = require('./core');
+const { BAR_HEIGHT, FRAME_MARGIN, chromeHeight, minimumWidth, normalizeUrl, heightForWidth, constrainResize, sanitizeSavedWindow } = require('./core');
 const { setPlayerMode, findPlayer } = require('./player-mode');
 const { createRightGesture } = require('./native-gestures');
 const { createUpdateManager } = require('./updates');
@@ -9,12 +9,20 @@ const { createSyncManager, createFileStorage } = require('./sync');
 const { parseYoutubeVideo, watchUrl, sanitizeSyncSettings } = require('./sync-core');
 const { createBookmarkStore } = require('./bookmarks');
 const { createVideoDiagnostics, installPageDiagnostics } = require('./video-diagnostics');
+const { ACCENTS, loadAppearance, faviconFromPage } = require('./studio-appearance');
+const { createStudioPanel } = require('./studio-panel');
 
 const windows = new Map();
+const favicons = new Map();
 const shortcuts = {};
-let updateManager, syncManager, bookmarkStore, syncWin = null, syncTargetId = null;
+let updateManager, syncManager, bookmarkStore, appearance, syncWin = null, syncTargetId = null;
+let updateWin = null;
 let tray, lastActive, saveTimer, quitting = false, gameMode = false, allHidden = false;
 const shellFile = path.join(__dirname, 'index.html');
+const windowIcon = path.join(__dirname, '../assets/icon.ico');
+const installedAppId = 'fr.pipbrowser.desktop'; // Same ID as the Windows installer.
+// Explorer associates taskbar icons and shortcuts with this identity.
+const windowsAppId = app.isPackaged ? installedAppId : `${installedAppId}.Development`;
 const isYoutube = url => { try { return /(^|\.)youtube\.com$/.test(new URL(url).hostname); } catch { return false; } };
 const isTwitch = url => { try { return /(^|\.)twitch\.tv$/.test(new URL(url).hostname); } catch { return false; } };
 const isTiktok = url => { try { return /(^|\.)tiktok\.com$/.test(new URL(url).hostname); } catch { return false; } };
@@ -79,13 +87,16 @@ function persist() {
   } catch (error) { console.error('Sauvegarde impossible :', error.message); }
 }
 function scheduleSave() { if (!quitting) { clearTimeout(saveTimer); saveTimer = setTimeout(persist, 350); } }
-function update(record) {
-  if (record.win.isDestroyed()) return;
+function browserState(record) {
   const wc = record.view.webContents;
-  record.win.webContents.send('pip:state', {
+  return {
     ...record.state,
     url: wc.getURL() || record.state.url,
     title: wc.getTitle(),
+    favicon: favicons.get(wc.getURL()),
+    loading: wc.isLoadingMainFrame(),
+    gameMode,
+    accent: appearance.accent,
     bookmarked: bookmarkStore?.has(wc.getURL()) || false,
     canBookmark: (() => { try { normalizeUrl(wc.getURL()); return true; } catch { return false; } })(),
     canGoBack: wc.navigationHistory.canGoBack(),
@@ -96,7 +107,12 @@ function update(record) {
     shortcuts,
     updates: updateManager?.state,
     sync: { enabled: Boolean(syncManager?.state.enabled), active: record.win.id === syncTargetId, inRoom: Boolean(syncManager?.state.room) },
-  });
+  };
+}
+function update(record) {
+  if (record.win.isDestroyed()) return;
+  record.win.webContents.send('pip:state', browserState(record));
+  record.panel.update();
 }
 function layout(record) {
   const [width, height] = record.win.getContentSize();
@@ -104,9 +120,13 @@ function layout(record) {
   // Fractional Windows display scaling can round native client bounds by 1–2 px.
   // Fit the browser view to the current media ratio inside those bounds.
   const ratio = record.aspectRatio || 16 / 9;
-  const videoWidth = Math.max(1, Math.min(width - FRAME_MARGIN * 2, Math.floor(Math.max(1, height - top - FRAME_MARGIN) * ratio)));
+  const videoWidth = Math.max(1, Math.min(width - FRAME_MARGIN * 2, Math.floor(Math.max(1, height - chromeHeight(record.state.compact)) * ratio)));
   const videoHeight = Math.round(videoWidth / ratio);
   record.view.setBounds({ x: Math.floor((width - videoWidth) / 2), y: top, width: videoWidth, height: videoHeight });
+  if (record.compactCorners !== record.state.compact) {
+    record.compactCorners = record.state.compact;
+    record.view.setBorderRadius(record.state.compact ? 0 : 8);
+  }
   const wc = record.view.webContents;
   if (!wc.isDestroyed() && record.state.videoOnly && isTiktok(wc.getURL())) {
     // Preserve the browser viewport used by TikTok's visibility observers, not
@@ -130,7 +150,7 @@ function layout(record) {
 }
 function setWidth(record, requested) {
   const work = screen.getDisplayMatching(record.win.getBounds()).workArea;
-  const chrome = (record.state.compact ? FRAME_MARGIN : BAR_HEIGHT) + FRAME_MARGIN;
+  const chrome = chromeHeight(record.state.compact);
   const maxWidth = Math.min(work.width, Math.floor((work.height - chrome) * (record.aspectRatio || 16 / 9)) + FRAME_MARGIN * 2);
   const minWidth = minimumWidth(record.state.compact, record.state.videoOnly);
   const width = Math.round(Math.max(minWidth, Math.min(requested, maxWidth)));
@@ -168,6 +188,7 @@ function moveWindow(record, point) {
   record.win.setBounds({ ...start.bounds, x: Math.round(start.bounds.x + point.x - start.x), y: Math.round(start.bounds.y + point.y - start.y) });
 }
 function setCompact(record, compact) {
+  if (compact) record.panel.close();
   if (record.state.compact && record.state.videoOnly && !compact) record.compactVideoWidth = record.size.width;
   record.state.compact = compact;
   const width = compact && record.state.videoOnly ? (record.compactVideoWidth ?? record.size.width) : record.size.width;
@@ -293,18 +314,20 @@ async function copyVideoDiagnostic(record) {
   clipboard.writeText(report);
   return { copied: true };
 }
+async function clearVideoDiagnostic(record) {
+  if (record.diagnostics.enabled) await stopVideoDiagnosticPage(record);
+  record.diagnostics.clear();
+  await captureVideoDiagnostic(record);
+  update(record);
+  rebuildMenu();
+}
 function videoDiagnosticMenu(record) {
   if (!record) return [{ label: 'Aucune fenêtre active', enabled: false }];
   const run = action => () => action().catch(error => console.warn('Diagnostic vidéo :', error.message));
   return [
     { label: 'Activer le diagnostic vidéo', type: 'checkbox', checked: record.diagnostics.enabled, click: run(() => toggleVideoDiagnostic(record)) },
     { label: 'Copier le rapport de diagnostic', enabled: record.diagnostics.enabled || record.diagnostics.hasData, click: run(() => copyVideoDiagnostic(record)) },
-    { label: 'Effacer le rapport', enabled: record.diagnostics.hasData, click: run(async () => {
-      if (record.diagnostics.enabled) await stopVideoDiagnosticPage(record);
-      record.diagnostics.clear();
-      await captureVideoDiagnostic(record);
-      update(record); rebuildMenu();
-    }) },
+    { label: 'Effacer le rapport', enabled: record.diagnostics.hasData, click: run(() => clearVideoDiagnostic(record)) },
   ];
 }
 function toggleVideoCompact(record) {
@@ -325,6 +348,10 @@ function toggleVideoCompact(record) {
     scheduleSave();
   });
 }
+function applyPinned(record) {
+  const pinned = gameMode || record.state.pinned;
+  record.win.setAlwaysOnTop(pinned, pinned ? 'screen-saver' : 'normal');
+}
 function setGame(enabled) {
   gameMode = enabled;
   for (const record of windows.values()) {
@@ -337,7 +364,7 @@ function setGame(enabled) {
     }
     record.win.setIgnoreMouseEvents(enabled);
     record.win.setFocusable(!enabled);
-    record.win.setAlwaysOnTop(true, 'screen-saver');
+    applyPinned(record);
   }
   rebuildMenu();
 }
@@ -379,34 +406,37 @@ function changeBookmarks(action, record) {
     dialog.showMessageBox(record.win, { type: 'error', message: error.message });
   }
 }
+function openBookmark(record, url, newWindow = false) {
+  if (!bookmarkStore.has(url)) return;
+  if (newWindow) { createWindow({ url }); return; }
+  if (!record || record.win.isDestroyed()) return;
+  record.state.url = normalizeUrl(url);
+  record.view.webContents.loadURL(record.state.url).catch(() => {});
+  scheduleSave();
+}
 function bookmarkMenu(record) {
   const items = bookmarkStore?.list() || [];
   return items.length ? items.map(item => ({
     label: item.title.replace(/&/g, '&&'),
     sublabel: item.url,
     submenu: [
-      { label: 'Ouvrir dans cette fenêtre', enabled: Boolean(record), click: () => {
-        if (!record || record.win.isDestroyed()) return;
-        record.state.url = normalizeUrl(item.url);
-        record.view.webContents.loadURL(record.state.url).catch(() => {});
-        scheduleSave();
-      } },
-      { label: 'Ouvrir dans une nouvelle fenêtre', click: () => createWindow({ url: item.url }) },
+      { label: 'Ouvrir dans cette fenêtre', enabled: Boolean(record), click: () => openBookmark(record, item.url) },
+      { label: 'Ouvrir dans une nouvelle fenêtre', click: () => openBookmark(record, item.url, true) },
       { type: 'separator' },
       { label: 'Supprimer ce favori', click: () => {
         const target = record && !record.win.isDestroyed() ? record : targetWindow();
         if (target) changeBookmarks(() => bookmarkStore.remove(item.url), target);
       } },
     ],
-  })) : [{ label: 'Aucun favori — utilise ☆ pour ajouter une page', enabled: false }];
+  })) : [{ label: 'Aucun favori - utilise l’étoile pour ajouter une page', enabled: false }];
 }
 function rebuildMenu() {
   if (!tray) return;
-  tray.setToolTip(`PiP Browser${gameMode ? ' — mode jeu' : ''}`);
+  tray.setToolTip(`PiP Browser${gameMode ? ' - mode jeu' : ''}`);
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: `Nouvelle fenêtre${shortcutLabel('new')}`, click: () => createWindow() },
     { label: `${allHidden ? 'Afficher' : 'Masquer'} toutes les fenêtres${shortcutLabel('visibility')}`, click: toggleWindows },
-    { label: `Mode jeu — clics traversants${shortcutLabel('game')}`, type: 'checkbox', checked: gameMode, click: () => setGame(!gameMode) },
+    { label: `Mode jeu - clics traversants${shortcutLabel('game')}`, type: 'checkbox', checked: gameMode, click: () => setGame(!gameMode) },
     { label: `Afficher / masquer les commandes${shortcutLabel('compact')}`, click: () => { const r = targetWindow(); if (r && !gameMode) setCompact(r, !r.state.compact); } },
     { label: `Récupérer toutes les fenêtres${shortcutLabel('recover')}`, click: recover },
     { label: 'Synchro guilde…', click: () => openSync(targetWindow()) },
@@ -420,7 +450,7 @@ function rebuildMenu() {
     } })),
     { type: 'separator' },
     { label: 'PiP Browser ' + app.getVersion(), enabled: false },
-    { label: updateManager?.label() || 'Mises à jour', enabled: Boolean(updateManager?.state.enabled) && !['checking', 'downloading'].includes(updateManager?.state.status), click: () => updateManager?.act() },
+    { label: updateManager?.label() || 'Mises à jour…', click: () => openUpdates(targetWindow()) },
     { type: 'separator' },
     { label: 'Quitter', click: () => app.quit() },
   ]));
@@ -446,9 +476,63 @@ function windowSyncInfo() {
 }
 function sendSyncState() {
   if (!syncManager) return;
-  if (syncWin && !syncWin.isDestroyed()) syncWin.webContents.send('pip:sync-state', { ...syncManager.state, window: windowSyncInfo() });
+  if (syncWin && !syncWin.isDestroyed()) syncWin.webContents.send('pip:sync-state', { ...syncManager.state, window: windowSyncInfo(), accent: appearance.accent });
   for (const record of windows.values()) update(record);
 }
+
+function setTaskbarDetails(win) {
+  if (process.platform !== 'win32') return;
+  const executable = app.isPackaged ? process.env.PORTABLE_EXECUTABLE_FILE || process.execPath : process.execPath;
+  win.setAppDetails({
+    appId: windowsAppId,
+    // The Windows shell cannot read the ICO inside Electron's app.asar.
+    appIconPath: app.isPackaged ? executable : windowIcon,
+    relaunchCommand: app.isPackaged ? `"${executable}"` : `"${executable}" "${app.getAppPath()}"`,
+    relaunchDisplayName: 'PiP Browser',
+  });
+}
+
+function sendUpdateState() {
+  if (updateWin && !updateWin.isDestroyed()) {
+    updateWin.webContents.send('pip:update-state', { ...updateManager.state, accent: appearance.accent });
+  }
+}
+
+function openUpdates(record) {
+  if (!updateManager) return;
+  if (updateWin) {
+    if (updateWin.isMinimized()) updateWin.restore();
+    if (updateWin.isVisible()) updateWin.focus();
+  } else {
+    const anchor = record?.win;
+    const win = new BrowserWindow({
+      title: 'Mises à jour - PiP Browser', icon: windowIcon, useContentSize: true,
+      width: 420, height: 248, resizable: false, maximizable: false, fullscreenable: false,
+      alwaysOnTop: Boolean(anchor?.isAlwaysOnTop()), autoHideMenuBar: true, show: false, backgroundColor: '#141719',
+      webPreferences: { preload: path.join(__dirname, 'updates-preload.js'), nodeIntegration: false, contextIsolation: true, sandbox: true },
+    });
+    updateWin = win;
+    setTaskbarDetails(win);
+    if (anchor?.isAlwaysOnTop()) {
+      const bounds = anchor.getBounds();
+      const work = screen.getDisplayMatching(bounds).workArea;
+      const size = win.getBounds();
+      win.setPosition(Math.max(work.x, Math.min(bounds.x + bounds.width + 8, work.x + work.width - size.width)),
+        Math.max(work.y, Math.min(bounds.y, work.y + work.height - size.height)));
+      win.setAlwaysOnTop(true, 'screen-saver');
+    }
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    win.webContents.on('will-navigate', event => event.preventDefault());
+    win.once('closed', () => { updateWin = null; });
+    win.once('ready-to-show', () => win.show());
+    win.loadFile(path.join(__dirname, 'updates.html')).catch(error => {
+      console.warn('Fenêtre de mise à jour :', error.message);
+      if (!win.isDestroyed()) win.close();
+    });
+  }
+  if (['idle', 'up-to-date'].includes(updateManager.state.status)) updateManager.check();
+}
+
 // Applies the room state to the synced window. The window only follows a
 // change of room video: if its user browses elsewhere, it stays there until
 // « Revenir au salon ».
@@ -487,16 +571,18 @@ function openSync(record) {
   const width = 440, height = Math.min(700, work.height - 40);
   const x = anchor ? Math.min(anchor.x + anchor.width + 8, work.x + work.width - width - 16) : undefined;
   syncWin = new BrowserWindow({
-    icon: path.join(__dirname, '../assets/icon.ico'), title: 'Synchro guilde — PiP Browser',
-    width, height, useContentSize: true, minWidth: 360, minHeight: 400, alwaysOnTop: true, autoHideMenuBar: true,
+    icon: windowIcon, title: 'Synchro guilde - PiP Browser',
+    width, height, useContentSize: true, minWidth: 360, minHeight: 400, alwaysOnTop: true, autoHideMenuBar: true, show: false,
     ...(anchor ? { x, y: Math.max(work.y, anchor.y) } : {}),
-    backgroundColor: '#10151e', maximizable: false, fullscreenable: false,
+    backgroundColor: '#141719', maximizable: false, fullscreenable: false,
     webPreferences: { preload: path.join(__dirname, 'sync-preload.js'), nodeIntegration: false, contextIsolation: true, sandbox: true },
   });
+  setTaskbarDetails(syncWin);
   syncWin.setAlwaysOnTop(true, 'screen-saver');
   syncWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   syncWin.webContents.on('will-navigate', event => event.preventDefault());
   syncWin.on('closed', () => { syncWin = null; });
+  syncWin.once('ready-to-show', () => syncWin.show());
   syncWin.loadFile(path.join(__dirname, 'sync.html'));
 }
 function setupSync() {
@@ -528,25 +614,33 @@ function createWindow(saved) {
   const minWidth = minimumWidth(state.compact, state.videoOnly);
   const aspectRatio = state.videoOnly && isYoutube(state.url) && new URL(state.url).pathname.startsWith('/shorts') ? 9 / 16 : 16 / 9;
   const work = screen.getDisplayMatching({ x: state.x ?? 0, y: state.y ?? 0, width: state.width, height: heightForWidth(state.width, state.compact, aspectRatio) }).workArea;
-  state.width = Math.max(minWidth, Math.min(state.width, work.width, Math.floor((work.height - (state.compact ? FRAME_MARGIN : BAR_HEIGHT) - FRAME_MARGIN) * aspectRatio) + FRAME_MARGIN * 2));
+  state.width = Math.max(minWidth, Math.min(state.width, work.width, Math.floor((work.height - chromeHeight(state.compact)) * aspectRatio) + FRAME_MARGIN * 2));
   const height = Math.min(work.height, heightForWidth(state.width, state.compact, aspectRatio));
   const offset = windows.size * 36;
   const x = Math.round(Math.max(work.x, Math.min(state.x ?? work.x + 40 + offset, work.x + work.width - state.width)));
   const y = Math.round(Math.max(work.y, Math.min(state.y ?? work.y + 40 + offset, work.y + work.height - height)));
   const win = new BrowserWindow({
-    icon: path.join(__dirname, '../assets/icon.ico'),
+    icon: windowIcon,
     x, y, width: state.width, height, frame: false, thickFrame: false, resizable: false, useContentSize: true,
     minWidth, minHeight: Math.min(work.height, heightForWidth(minWidth, state.compact, aspectRatio)),
-    alwaysOnTop: true, show: false, transparent: true, hasShadow: false, backgroundColor: '#00000000', opacity: state.opacity,
+    alwaysOnTop: state.pinned, show: false, transparent: true, hasShadow: false, backgroundColor: '#00000000', opacity: state.opacity,
     maximizable: false, fullscreenable: false, autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), nodeIntegration: false, contextIsolation: true, sandbox: true, disableHtmlFullscreenWindowResize: true },
   });
+  setTaskbarDetails(win);
   const view = new WebContentsView({ webPreferences: {
     preload: path.join(__dirname, 'surface-preload.js'),
     nodeIntegration: false, contextIsolation: true, sandbox: true, backgroundThrottling: false,
     disableHtmlFullscreenWindowResize: true, partition: 'persist:browsing',
   } });
   const record = { win, view, state, aspectRatio, size: { width: state.width, height }, diagnostics: createVideoDiagnostics() };
+  record.panel = createStudioPanel(win, kind => ({
+    ...browserState(record),
+    content: view.getBounds(),
+    window: win.getContentBounds(),
+    accents: kind === 'appearance' ? ACCENTS : undefined,
+    bookmarks: kind === 'bookmarks' ? bookmarkStore.list().map(item => ({ ...item, favicon: favicons.get(item.url) })) : undefined,
+  }));
   const ratioTimer = setInterval(() => { refreshAspectRatio(record); captureVideoDiagnostic(record); }, 750);
   ratioTimer.unref();
   win.once('closed', () => clearInterval(ratioTimer));
@@ -558,6 +652,15 @@ function createWindow(saved) {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', event => event.preventDefault());
   const wc = view.webContents;
+  function addressShortcut(event, input) {
+    if (input.type !== 'keyDown' || !input.control || input.alt || input.shift || input.meta || input.key.toLowerCase() !== 'l' || gameMode) return;
+    event.preventDefault();
+    record.panel.close();
+    if (state.compact) setCompact(record, false);
+    win.webContents.focus();
+    win.webContents.send('pip:focus-address');
+  }
+  for (const contents of [win.webContents, wc]) contents.on('before-input-event', addressShortcut);
   const nativeGesture = createRightGesture({
     start: point => startMove(record, point), move: point => moveWindow(record, point),
     end: () => { delete record.moveStart; },
@@ -565,6 +668,7 @@ function createWindow(saved) {
   });
   wc.on('blur', nativeGesture.cancel);
   wc.on('before-mouse-event', (event, mouse) => {
+    if (mouse.type === 'mouseDown') record.panel.close();
     if (record.diagnostics.enabled && mouse.type === 'mouseWheel') record.diagnostics.record('input.native-wheel', { x: mouse.x, y: mouse.y, deltaX: mouse.deltaX, deltaY: mouse.deltaY });
     if (!gameMode && isTwitch(wc.getURL())) { nativeGesture.handle(event, mouse); return; }
     if (!gameMode && mouse.type === 'contextMenu') event.preventDefault();
@@ -577,6 +681,15 @@ function createWindow(saved) {
     return { action: 'deny' };
   });
   for (const event of ['did-navigate', 'did-navigate-in-page', 'did-stop-loading']) wc.on(event, () => { layout(record); update(record); scheduleSave(); });
+  wc.on('did-start-loading', () => update(record));
+  wc.on('page-favicon-updated', (_event, urls) => {
+    const url = wc.getURL();
+    const favicon = faviconFromPage(urls);
+    favicons.delete(url);
+    if (favicon) favicons.set(url, favicon);
+    if (favicons.size > 64) favicons.delete(favicons.keys().next().value);
+    update(record);
+  });
   for (const event of ['did-navigate', 'did-navigate-in-page']) wc.on(event, () => record.diagnostics.record('browser.' + event, { url: wc.getURL() }));
   wc.on('page-title-updated', () => { update(record); rebuildMenu(); if (win.id === syncTargetId) sendSyncState(); });
   wc.on('did-navigate-in-page', (_event, _url, isMainFrame) => { if (isMainFrame && win.id === syncTargetId) { sendSyncTarget(record); sendSyncState(); } });
@@ -601,11 +714,12 @@ function createWindow(saved) {
     dialog.showMessageBox(win, { type: 'error', message: 'Le navigateur de cette fenêtre s’est arrêté.', detail: 'Utilise ↻ pour recharger la page.' });
   });
   wc.loadURL(state.url).catch(() => {});
-  win.once('ready-to-show', () => { if (!allHidden) win.show(); win.setAlwaysOnTop(true, 'screen-saver'); update(record); });
+  win.once('ready-to-show', () => { if (!allHidden) win.show(); applyPinned(record); update(record); });
   win.on('show', () => { if (allHidden) { allHidden = false; rebuildMenu(); } });
-  win.on('focus', () => { lastActive = win.id; win.setAlwaysOnTop(true, 'screen-saver'); rebuildMenu(); });
+  win.on('focus', () => { lastActive = win.id; if (state.pinned || gameMode) applyPinned(record); rebuildMenu(); });
+  win.on('blur', () => record.panel.close());
   wc.on('focus', () => { lastActive = win.id; rebuildMenu(); });
-  win.on('resize', () => { layout(record); scheduleSave(); });
+  win.on('resize', () => { record.panel.close(); layout(record); scheduleSave(); });
   win.on('move', scheduleSave);
   win.on('closed', () => {
     windows.delete(win.id);
@@ -618,19 +732,18 @@ function createWindow(saved) {
   return record;
 }
 
-ipcMain.handle('pip:command', async (event, name, value) => {
-  const win = BrowserWindow.fromWebContents(event.sender);
-  const record = win && windows.get(win.id);
-  if (!record || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) return;
+async function runCommand(record, name, value) {
+  const { win } = record;
   try {
     const wc = record.view.webContents;
     record.diagnostics.record('app.command', { name });
     switch (name) {
-      case 'diagnostics': Menu.buildFromTemplate(videoDiagnosticMenu(record)).popup({ window: win }); break;
       case 'diagnostics-toggle': await toggleVideoDiagnostic(record); break;
       case 'diagnostics-copy': return await copyVideoDiagnostic(record);
-      case 'updates': await updateManager?.act(); break;
+      case 'diagnostics-clear': await clearVideoDiagnostic(record); break;
+      case 'updates': openUpdates(record); break;
       case 'ready': update(record); break;
+      case 'pin': record.state.pinned = !record.state.pinned; applyPinned(record); update(record); break;
       case 'bookmark':
         bookmarkStore.toggle(wc.getURL(), wc.getTitle());
         for (const item of windows.values()) update(item);
@@ -642,6 +755,7 @@ ipcMain.handle('pip:command', async (event, name, value) => {
       case 'reload': wc.reload(); break;
       case 'new': createWindow(); break;
       case 'visibility': toggleWindows(); break;
+      case 'recover': recover(); break;
       case 'sync': openSync(record); break;
       case 'close': win.close(); break;
       case 'smaller': setWidth(record, record.size.width * .8); break;
@@ -668,6 +782,71 @@ ipcMain.handle('pip:command', async (event, name, value) => {
     }
     scheduleSave();
   } catch (error) { return { error: error.message }; }
+}
+
+ipcMain.handle('pip:command', (event, name, value) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  const record = win && windows.get(win.id);
+  if (!record || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) return;
+  if (name === 'open-panel') {
+    if (gameMode || record.state.compact) return;
+    const { kind, right, launcher } = value ?? {};
+    if (record.panel.current?.kind === kind) record.panel.close(true);
+    else {
+      record.panel.close();
+      record.panel.show(kind, right, launcher);
+    }
+    return;
+  }
+  if (name === 'dismiss-panel') { record.panel.close(); return; }
+  return runCommand(record, name, value);
+});
+
+const panelActions = {
+  menu: ['new', 'pin', 'visibility', 'recover', 'updates'],
+  options: ['smaller', 'larger', 'reset-size', 'visibility', 'recover'],
+  modes: ['video', 'compact', 'game', 'sync'],
+  dimensions: ['smaller', 'larger', 'reset-size'],
+  opacity: ['opacity'],
+  diagnostics: ['diagnostics-toggle', 'diagnostics-copy', 'diagnostics-clear'],
+};
+const linkedPanels = { menu: ['appearance', 'diagnostics', 'bookmarks'], options: ['appearance'] };
+ipcMain.handle('pip:panel-command', (event, name, value) => {
+  const record = [...windows.values()].find(item => item.panel.owns(event));
+  const { kind, right, launcher } = record?.panel.current ?? {};
+  if (!kind || gameMode) return;
+  if (name === 'measure') { record.panel.measure(value?.kind, value?.height); return; }
+  if (name === 'dismiss') { record.panel.close(true); return; }
+  if (name === 'open' && linkedPanels[kind]?.includes(value)) {
+    record.panel.show(value, right, launcher);
+    return;
+  }
+  if (kind === 'appearance' && name === 'accent') {
+    try { appearance.set(value); sendSyncState(); sendUpdateState(); }
+    catch (error) { return { error: error.message }; }
+    return;
+  }
+  if (kind === 'bookmarks' && bookmarkStore.has(value)) {
+    if (name === 'bookmark-remove') changeBookmarks(() => bookmarkStore.remove(value), record);
+    if (name === 'bookmark-open' || name === 'bookmark-new') {
+      record.panel.close(true);
+      openBookmark(record, value, name === 'bookmark-new');
+    }
+    return;
+  }
+  if (!panelActions[kind]?.includes(name)) return;
+  if (kind !== 'opacity' && kind !== 'diagnostics' && name !== 'video' && name !== 'pin') record.panel.close(true);
+  return runCommand(record, name, value);
+});
+
+ipcMain.handle('pip:update-command', (event, name) => {
+  if (!updateWin || updateWin.isDestroyed() || event.sender !== updateWin.webContents || event.senderFrame !== updateWin.webContents.mainFrame) return;
+  switch (name) {
+    case 'ready': sendUpdateState(); break;
+    case 'check': updateManager.check(); break;
+    case 'install': updateManager.install(); break;
+    case 'close': updateWin.close(); break;
+  }
 });
 
 ipcMain.on('pip:surface-drag', (event, phase, point) => {
@@ -720,7 +899,8 @@ if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', recover);
   app.whenReady().then(() => {
-    app.setAppUserModelId('fr.pipbrowser.desktop');
+    if (process.platform === 'win32') app.setAppUserModelId(windowsAppId);
+    appearance = loadAppearance(path.join(app.getPath('userData'), 'appearance.json'));
     bookmarkStore = createBookmarkStore(path.join(app.getPath('userData'), 'bookmarks.json'));
     session.fromPartition('persist:browsing').setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     session.fromPartition('persist:browsing').setPermissionCheckHandler(() => false);
@@ -738,10 +918,10 @@ else {
       shortcuts[name] = candidates.find(key => globalShortcut.register(key, handler)) || null;
     }
     updateManager = createUpdateManager({
-      app, autoUpdater: require('electron-updater').autoUpdater, dialog,
+      app, autoUpdater: require('electron-updater').autoUpdater,
       enabled: app.isPackaged && !process.env.PORTABLE_EXECUTABLE_FILE,
-      beforeInstall: () => { persist(); quitting = true; clearTimeout(saveTimer); },
-      onChange: () => { for (const record of windows.values()) update(record); rebuildMenu(); },
+      beforeInstall: persist,
+      onChange: () => { sendUpdateState(); for (const record of windows.values()) update(record); rebuildMenu(); },
     });
     updateManager.start();
     setupSync();
@@ -749,7 +929,11 @@ else {
     try { saved = JSON.parse(fs.readFileSync(statePath(), 'utf8')); } catch {}
     createWindow(Array.isArray(saved) ? saved[0] : undefined);
   });
-  app.on('before-quit', () => { if (!quitting) persist(); quitting = true; clearTimeout(saveTimer); });
+  app.on('before-quit', () => {
+    if (!quitting && updateManager?.state.status !== 'installing') persist();
+    quitting = true;
+    clearTimeout(saveTimer);
+  });
   app.on('will-quit', () => { updateManager?.dispose(); syncManager?.dispose(); globalShortcut.unregisterAll(); });
   app.on('window-all-closed', () => app.quit());
 }

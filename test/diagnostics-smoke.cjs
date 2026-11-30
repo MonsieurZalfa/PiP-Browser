@@ -1,13 +1,12 @@
-const { app, BrowserWindow, session, clipboard, Menu, Tray } = require('electron');
+const { app, BrowserWindow, session, clipboard, Tray } = require('electron');
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
 const profile = path.resolve('.runtime/diagnostics-smoke-profile');
 fs.mkdirSync(profile, { recursive: true }); app.setPath('userData', profile);
 fs.writeFileSync(path.join(profile, 'windows.json'), JSON.stringify([{ url: 'https://www.tiktok.com/fixture?sessionToken=private-session' }]));
-let copied = null, popup = null, trayMenu = null;
-const originalWrite = clipboard.writeText, originalPopup = Menu.prototype.popup, originalTray = Tray.prototype.setContextMenu;
+let copied = null, trayMenu = null;
+const originalWrite = clipboard.writeText, originalTray = Tray.prototype.setContextMenu;
 // Capture export without reading or replacing the user's actual clipboard.
 clipboard.writeText = text => { copied = text; };
-Menu.prototype.popup = function () { popup = this; };
 Tray.prototype.setContextMenu = function (menu) { trayMenu = menu; return originalTray.call(this, menu); };
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(check, label) { for (let i = 0; i < 120; i++) { if (await check()) return; await delay(50); } throw Error('Timeout: ' + label); }
@@ -29,10 +28,12 @@ app.whenReady().then(async () => {
     assert.equal(await js('typeof window.pip'), 'undefined');
     assert.ok((await command('diagnostics-copy')).error);
     assert.equal(copied, null);
-    await win.webContents.executeJavaScript("document.getElementById('diagnostics').click()");
-    await until(() => Boolean(popup), 'toolbar diagnostic menu');
-    assert.equal(popup.items[0].type, 'checkbox');
-    popup.items[0].click();
+    await win.webContents.executeJavaScript("document.getElementById('menu').click()");
+    const panel = () => win.contentView.children[1]?.webContents;
+    await until(() => panel()?.executeJavaScript('Boolean(document.querySelector(\'[data-panel="diagnostics"]\'))'), 'Studio menu');
+    await panel().executeJavaScript('document.querySelector(\'[data-panel="diagnostics"]\').click()');
+    await until(() => panel().executeJavaScript('Boolean(document.querySelector(\'[data-action="diagnostics-toggle"][aria-pressed="false"]\'))'), 'diagnostic panel');
+    await panel().executeJavaScript('document.querySelector(\'[data-action="diagnostics-toggle"]\').click()');
     await until(() => js("Boolean(window[Symbol.for('pip-browser.video-diagnostics')])"), 'diagnostic attached');
     await command('video'); await command('compact');
     for (let i = 0; i < 8; i++) await command('smaller');
@@ -84,6 +85,6 @@ app.whenReady().then(async () => {
     console.log('DIAGNOSTICS OK: opt-in, toolbar/tray export, paused/muted evidence, URL redaction, navigation, stop, bounded report, no clipboard side effects.');
     app.quit();
   } catch (error) { console.error(error); app.exitCode = 1; app.exit(1); }
-  finally { clipboard.writeText = originalWrite; Menu.prototype.popup = originalPopup; Tray.prototype.setContextMenu = originalTray; }
+  finally { clipboard.writeText = originalWrite; Tray.prototype.setContextMenu = originalTray; }
 });
 setTimeout(() => app.exit(1), 30000).unref();

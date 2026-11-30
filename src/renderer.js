@@ -1,82 +1,181 @@
 const $ = id => document.getElementById(id);
-const command = async (name, value) => {
+const address = $('address');
+const addressForm = $('address-form');
+const opacity = $('opacity');
+let activeLauncher;
+
+async function command(name, value) {
   try {
     const result = await window.pip.command(name, value);
-    if (result?.error) $('address').setCustomValidity(result.error);
-    else $('address').setCustomValidity('');
-    $('address').reportValidity();
-  } catch { $('status').textContent = 'La commande a échoué. Réessaie depuis le menu près de l’horloge.'; }
-};
-$('address-form').addEventListener('submit', event => { event.preventDefault(); command('navigate', $('address').value); });
-$('address').addEventListener('input', () => $('address').setCustomValidity(''));
-for (const name of ['back', 'reload', 'new', 'close', 'video', 'compact', 'game', 'smaller', 'larger', 'reset-size', 'updates', 'sync', 'bookmark', 'bookmarks', 'diagnostics']) {
-  $(name).addEventListener('click', () => command(name));
+    if (name === 'navigate') {
+      address.setCustomValidity(result?.error || '');
+      address.reportValidity();
+    } else if (result?.error) {
+      $('status').textContent = result.error;
+    }
+  } catch {
+    $('status').textContent = 'La commande a échoué. Réessaie depuis le menu près de l’horloge.';
+  }
 }
-for (const handle of document.querySelectorAll('[data-edge]')) {
-  let dragging = false;
-  handle.addEventListener('pointerdown', event => {
+
+addressForm.addEventListener('submit', event => { event.preventDefault(); command('navigate', address.value); });
+address.addEventListener('input', () => address.setCustomValidity(''));
+function selectAddress() {
+  address.focus();
+  address.select();
+}
+let enteringAddress = false;
+addressForm.addEventListener('pointerdown', event => {
+  enteringAddress = event.isPrimary && event.button === 0 && document.activeElement !== address;
+});
+addressForm.addEventListener('click', event => {
+  if (event.button === 0 && (enteringAddress || event.target !== address)) selectAddress();
+  enteringAddress = false;
+});
+window.pip.onFocusAddress(selectAddress);
+
+document.addEventListener('click', event => {
+  const control = event.target.closest('button');
+  if (!control || control.disabled) return;
+  if (control.dataset.panel) {
+    const { right } = control.getBoundingClientRect();
+    command('open-panel', { kind: control.dataset.panel, right, launcher: control.id });
+  } else if (control.dataset.command) command(control.dataset.command);
+});
+document.addEventListener('pointerdown', event => {
+  if (activeLauncher && !event.target.closest('[data-panel]')) command('dismiss-panel');
+});
+window.pip.onPanelVisibility(({ launcher, open, restoreFocus }) => {
+  const button = $(launcher);
+  if (!button) return;
+  if (open) activeLauncher = launcher;
+  else if (activeLauncher === launcher) activeLauncher = null;
+  button.setAttribute('aria-expanded', String(Boolean(open)));
+  if (restoreFocus) button.focus();
+});
+
+function bindGesture(target, kind) {
+  let pointer;
+  const point = event => ({ x: event.screenX, y: event.screenY });
+  target.addEventListener('pointerdown', event => {
     if (event.button !== 0) return;
     event.preventDefault();
-    dragging = true;
-    handle.setPointerCapture(event.pointerId);
-    command('resize-start', { edge: handle.dataset.edge, x: event.screenX, y: event.screenY });
+    pointer = event.pointerId;
+    target.setPointerCapture(pointer);
+    command(kind + '-start', { ...point(event), edge: target.dataset.edge });
   });
-  handle.addEventListener('pointermove', event => {
-    if (dragging) command('resize-move', { x: event.screenX, y: event.screenY });
+  target.addEventListener('pointermove', event => {
+    if (event.pointerId === pointer) command(kind + '-move', point(event));
   });
-  const stop = () => { if (dragging) { dragging = false; command('resize-end'); } };
-  handle.addEventListener('pointerup', stop);
-  handle.addEventListener('pointercancel', stop);
-  handle.addEventListener('lostpointercapture', stop);
+  function stop(event) {
+    if (event.pointerId !== pointer) return;
+    pointer = undefined;
+    command(kind + '-end');
+  }
+  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) target.addEventListener(event, stop);
 }
-const dragZone = document.querySelector('.drag-zone');
-let moving = false;
-dragZone.addEventListener('pointerdown', event => {
-  if (event.button !== 0) return;
-  event.preventDefault();
-  moving = true;
-  dragZone.setPointerCapture(event.pointerId);
-  command('move-start', { x: event.screenX, y: event.screenY });
+for (const target of document.querySelectorAll('[data-edge]')) bindGesture(target, 'resize');
+bindGesture(document.querySelector('.drag-zone'), 'move');
+
+function changeOpacity() {
+  const value = opacity.valueAsNumber;
+  studio.showOpacity(opacity, $('opacity-value'), value);
+  command('opacity', value / 100);
+}
+opacity.addEventListener('input', changeOpacity);
+
+let displayedUrl;
+function showAddress(url) {
+  if (document.activeElement !== address) address.value = url;
+  if (url === displayedUrl) return;
+  displayedUrl = url;
+  const preview = $('address-preview');
+  preview.replaceChildren();
+  addressForm.classList.remove('has-preview');
+  try {
+    const page = new URL(url);
+    if (page.protocol === 'http:') {
+      const protocol = document.createElement('span');
+      protocol.className = 'http';
+      protocol.textContent = 'http://';
+      preview.append(protocol);
+    }
+    preview.append(page.host);
+    const path = document.createElement('span');
+    path.className = 'path';
+    path.textContent = page.pathname === '/' && !page.search && !page.hash ? '' : page.pathname + page.search + page.hash;
+    preview.append(path);
+    addressForm.classList.add('has-preview');
+    preview.title = url;
+    address.title = url;
+  } catch { address.removeAttribute('title'); }
+}
+address.addEventListener('blur', () => {
+  address.value = displayedUrl || '';
+  address.setCustomValidity('');
 });
-dragZone.addEventListener('pointermove', event => {
-  if (moving) command('move-move', { x: event.screenX, y: event.screenY });
-});
-const stopMoving = () => { if (moving) { moving = false; command('move-end'); } };
-dragZone.addEventListener('pointerup', stopMoving);
-dragZone.addEventListener('pointercancel', stopMoving);
-dragZone.addEventListener('lostpointercapture', stopMoving);
-$('opacity').addEventListener('input', () => {
-  $('opacity-value').textContent = `${$('opacity').value} %`;
-  command('opacity', Number($('opacity').value) / 100);
-});
+
+function press(id, active, title) {
+  const control = $(id);
+  control.setAttribute('aria-pressed', String(Boolean(active)));
+  if (title) control.title = title;
+}
+
+let aspectRatio;
+function showDimensions() {
+  const ratio = studio.ratioLabel(aspectRatio);
+  document.querySelector('.dimensions .width').textContent = innerWidth;
+  document.querySelector('.dimensions .ratio').textContent = ratio;
+  $('dimensions').setAttribute('aria-label', 'Dimensions de la fenêtre, ' + innerWidth + ' pixels de large, ratio ' + ratio);
+}
+addEventListener('resize', showDimensions);
+showDimensions();
+
 window.pip.onState(state => {
+  const activeVideo = state.videoOnly && state.videoSupported;
   document.documentElement.classList.toggle('compact', state.compact);
-  document.documentElement.classList.toggle('minimal-frame', state.compact || state.videoOnly);
-  if (document.activeElement !== $('address')) $('address').value = state.url;
-  $('opacity').value = Math.round(state.opacity * 100);
-  $('opacity-value').textContent = `${Math.round(state.opacity * 100)} %`;
+  document.documentElement.classList.toggle('minimal-frame', state.compact || activeVideo);
+  studio.applyAccent(state.accent);
+  showAddress(state.url);
+  const icon = $('favicon');
+  if (state.favicon) {
+    if (icon.getAttribute('src') !== state.favicon) icon.src = state.favicon;
+    icon.hidden = false;
+  } else {
+    icon.removeAttribute('src');
+    icon.hidden = true;
+  }
+  studio.showOpacity(opacity, $('opacity-value'), Math.round(state.opacity * 100));
+  $('opacity-panel').title = 'Opacité · ' + $('opacity-value').textContent;
   $('back').disabled = !state.canGoBack;
-  $('bookmark').textContent = state.bookmarked ? '★' : '☆';
-  $('bookmark').setAttribute('aria-pressed', String(state.bookmarked));
-  $('bookmark').title = state.bookmarked ? 'Retirer des favoris' : 'Ajouter aux favoris';
+  $('reload').setAttribute('aria-busy', String(state.loading));
+  $('reload').title = state.loading ? 'Chargement en cours' : 'Actualiser';
+  press('bookmark', state.bookmarked, state.bookmarked ? 'Retirer des favoris' : 'Ajouter aux favoris');
   $('bookmark').setAttribute('aria-label', $('bookmark').title);
   $('bookmark').disabled = !state.canBookmark;
-  $('video').setAttribute('aria-pressed', String(state.videoOnly));
+  press('pin', state.pinned, state.pinned ? 'Désactiver le maintien au premier plan' : 'Maintenir au premier plan');
   $('video').disabled = !state.videoSupported;
-  $('diagnostics').setAttribute('aria-pressed', String(Boolean(state.diagnostics?.enabled)));
-  $('diagnostics').title = state.diagnostics?.enabled ? 'Diagnostic vidéo actif · Copier le rapport dans ce menu' : 'Diagnostic vidéo · Activer l’enregistrement';
-  document.querySelector('.ratio').textContent = state.aspectRatio < 1 ? 'Portrait' : '16:9';
-  for (const name of ['new', 'game', 'compact']) {
-    const descriptions = { new: 'Nouvelle fenêtre', game: 'Laisser les clics traverser', compact: 'Masquer les commandes' };
-    $(name).title = `${descriptions[name]} · ${state.shortcuts[name] || 'menu PiP près de l’horloge'}`;
-    if (name === 'compact') $(name).title += ' · Double clic droit dans la page';
+  const synced = state.sync?.active && state.sync?.inRoom;
+  press('video', activeVideo);
+  press('sync', synced, state.sync?.active ? 'Fenêtre choisie pour la synchro · ouvrir le panneau Synchro' : 'Ouvrir la synchronisation de guilde');
+  press('game', state.gameMode);
+  press('compact', state.compact);
+  const activeMode = state.gameMode ? 'game' : state.compact ? 'compact' : synced ? 'sync' : activeVideo ? 'video' : null;
+  const picker = $('modes');
+  picker.dataset.active = String(Boolean(activeMode));
+  picker.querySelector('use').setAttribute('href', 'studio-icons.svg#' + (activeMode || 'video'));
+  picker.querySelector('span').textContent = activeMode ? $(activeMode).getAttribute('aria-label') : 'Modes';
+  picker.setAttribute('aria-label', 'Choisir un mode · ' + picker.querySelector('span').textContent);
+  aspectRatio = state.aspectRatio;
+  showDimensions();
+  for (const [name, description] of Object.entries({ new: 'Nouvelle fenêtre', game: 'Laisser les clics traverser', compact: 'Masquer les commandes' })) {
+    $(name).title = description + ' · ' + (state.shortcuts[name] || 'menu PiP près de l’horloge');
   }
-  const updates = state.updates;
-  $('updates').disabled = !updates?.enabled || ['checking', 'downloading'].includes(updates?.status);
-  $('updates').textContent = updates?.status === 'downloaded' ? '↻' : '↑';
-  $('updates').title = !updates?.enabled ? 'Mises à jour disponibles dans l’application installée' : updates.status === 'downloaded' ? 'Redémarrer pour installer la version ' + updates.version : updates.status === 'downloading' ? 'Téléchargement : ' + updates.progress + ' %' : 'Vérifier les mises à jour';
-  $('sync').setAttribute('aria-pressed', String(Boolean(state.sync?.active && state.sync?.inRoom)));
-  $('sync').title = state.sync?.active ? (state.sync.inRoom ? 'Fenêtre synchronisée avec le salon · ouvrir le panneau Synchro' : 'Fenêtre choisie pour la synchro · ouvrir le panneau Synchro') : 'Synchro guilde : regarder la même vidéo que les autres membres';
-  document.title = state.title ? `${state.title} — PiP Browser` : 'PiP Browser';
+  const updateReady = state.updates?.status === 'downloaded';
+  $('menu').classList.toggle('update-ready', updateReady);
+  $('menu').title = updateReady ? 'Menu principal · mise à jour prête à installer' : 'Menu principal';
+  $('menu').setAttribute('aria-label', $('menu').title);
+  document.title = state.title ? state.title + ' - PiP Browser' : 'PiP Browser';
 });
+$('favicon').addEventListener('error', () => { $('favicon').hidden = true; });
 command('ready');

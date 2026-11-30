@@ -20,23 +20,19 @@ $graphics = [System.Drawing.Graphics]::FromImage($source)
 $graphics.Clear([System.Drawing.Color]::Transparent)
 $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
 $graphics.ScaleTransform(2, 2)
-$navy = [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml('#141b27'))
-$mint = [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml('#83d7c3'))
-$whitePen = [System.Drawing.Pen]::new([System.Drawing.ColorTranslator]::FromHtml('#e8eef8'), 24)
-$dividerPen = [System.Drawing.Pen]::new($whitePen.Color, 16)
-$outline = [System.Drawing.Pen]::new($navy.Color, 20)
+$graphite = [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml('#141719'))
+$amber = [System.Drawing.SolidBrush]::new([System.Drawing.ColorTranslator]::FromHtml('#eca95f'))
+$outline = [System.Drawing.Pen]::new($amber.Color, 25)
 $tile = New-RoundedPath 0 0 512 512 96
-$window = New-RoundedPath 80 104 328 256 28
-$picture = New-RoundedPath 224 240 224 160 24
-$graphics.FillPath($navy, $tile)
-$graphics.DrawPath($whitePen, $window)
-$graphics.DrawLine($dividerPen, 92, 168, 396, 168)
-$graphics.FillPath($mint, $picture)
-$graphics.DrawPath($outline, $picture)
-$graphics.FillPolygon($navy, [System.Drawing.PointF[]]@(
-    [System.Drawing.PointF]::new(308, 280),
-    [System.Drawing.PointF]::new(364, 320),
-    [System.Drawing.PointF]::new(308, 360)
+$window = New-RoundedPath 76 112 350 260 58
+$picture = New-RoundedPath 289 265 163 126 27
+$graphics.FillPath($graphite, $tile)
+$graphics.DrawPath($outline, $window)
+$graphics.FillPath($amber, $picture)
+$graphics.FillPolygon($amber, [System.Drawing.PointF[]]@(
+    [System.Drawing.PointF]::new(158, 176),
+    [System.Drawing.PointF]::new(262, 241),
+    [System.Drawing.PointF]::new(158, 307)
 ))
 $graphics.Dispose()
 $frames = @()
@@ -73,5 +69,5 @@ foreach ($frame in $frames) {
 foreach ($frame in $frames) { $writer.Write([byte[]]$frame.Bytes) }
 $writer.Dispose()
 $source.Dispose()
-foreach ($resource in @($navy, $mint, $whitePen, $dividerPen, $outline, $tile, $window, $picture)) { $resource.Dispose() }
+foreach ($resource in @($graphite, $amber, $outline, $tile, $window, $picture)) { $resource.Dispose() }
 Write-Output 'Icônes générées : icon.ico (16 à 256 px), icon.png (512 px), tray.png (32 px).'

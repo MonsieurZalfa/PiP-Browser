@@ -4,9 +4,11 @@
 
 Il affiche les vidéos dans des fenêtres flottantes qui restent au premier plan, au-dessus des autres applications. On peut ainsi suivre un tutoriel tout en utilisant un logiciel, ou regarder une vidéo pendant une partie, en gardant son activité principale à l’écran. La taille des fenêtres et leur opacité sont réglables pour adapter l’affichage à son espace de travail ou de jeu.
 
-Une seule fenêtre s’ouvre au démarrage, sur la première page mémorisée ou sur YouTube au premier lancement. Le bouton **＋** permet ensuite d’en ouvrir d’autres.
+Une seule fenêtre s’ouvre au démarrage, sur la première page mémorisée ou sur YouTube au premier lancement. La commande **Nouvelle fenêtre** permet ensuite d’en ouvrir d’autres.
 
 ## Lancer
+
+[Télécharger PiP Browser 1.0.0 pour Windows](https://github.com/MonsieurZalfa/PiP-Browser/releases/tag/v1.0.0)
 
 Prérequis : Node.js LTS et npm.
 
@@ -19,10 +21,10 @@ Créer un installateur Windows : `npm run pack`. Version portable : `npm run pac
 
 ## Utilisation
 
-- Colle une adresse dans la barre puis appuie sur Entrée. Le bouton **＋** crée une fenêtre indépendante.
+- Clique dans la barre d’adresse ou appuie sur **Ctrl+L** pour sélectionner l’adresse complète. Colle la nouvelle adresse puis appuie sur Entrée. **Ctrl+Alt+N** crée une fenêtre indépendante.
 - **☆** ajoute la page courante aux favoris avec son titre ; **★** la retire. Le menu **Favoris**, également disponible près de l’horloge, permet d’ouvrir un favori dans cette fenêtre ou dans une nouvelle fenêtre, et de le supprimer. Les favoris sont communs à toutes les fenêtres et conservés dans `bookmarks.json` dans le dossier de données de l’application.
-- Déplace la fenêtre depuis la large barre supérieure **⠿ Déplacer la fenêtre**, et redimensionne depuis ses bords ou la poignée turquoise en bas à droite. La zone de contenu conserve le ratio 16:9 en navigation et adopte le format de la vidéo verticale en mode Vidéo, avec une fine bordure de 6 pixels. Les commandes occupent 108 pixels en haut en mode édition.
-- Les boutons **−** et **＋** de la barre supérieure diminuent ou augmentent la taille. **640 px** rétablit une largeur raisonnable sans changer la page ni son opacité.
+- Déplace la fenêtre en faisant glisser le logo **pip.** et redimensionne-la depuis ses bords. La barre de navigation est en haut, les commandes Studio en bas. La zone de contenu conserve le ratio 16:9 en navigation et adopte le format de la vidéo verticale en mode Vidéo.
+- Les boutons **−** et **＋** diminuent ou augmentent la taille. Le panneau **Dimensions et proportions** donne aussi accès à ces commandes et au préréglage **640 px**.
 - **Opacité** règle toute la fenêtre de 20 à 100 %.
 - **Vidéo** isole le lecteur YouTube (y compris Shorts), Twitch ou TikTok, sans extraire ni télécharger le flux. Ce mode expérimental dépend de la structure du site et fonctionne sur une page contenant un lecteur, pas sur la page d’accueil.
 - Un **double clic droit dans la page** bascule entre **vidéo + compact** et le **mode normal** si un lecteur YouTube, Shorts, Twitch ou TikTok est présent. Dans une page ordinaire, ou une page sans lecteur compatible, il active/désactive seulement **Compact**. Il agit seulement sur cette fenêtre. Le clic droit y est réservé à ce geste pour éviter que le menu du site intercepte le deuxième clic.
@@ -146,23 +148,30 @@ La première version est publiée sur [GitHub Releases](https://github.com/Monsi
 - La récupération des fenêtres réaffiche également les fenêtres masquées. Le masquage n'est pas conservé au redémarrage.
 - Un [guide de contribution](contribution.md) décrit le travail à plusieurs sur le projet.
 
-## Mise à jour 0.2.3 — Twitch
+## Mise à jour 0.2.3 - Twitch
 
 - Le double clic droit active vidéo + compact sur Twitch, et le même geste restaure la page normale.
 - Le clic droit maintenu permet de déplacer la fenêtre Twitch. Ces gestes sont interceptés avant leur transmission au lecteur pour éviter les conflits avec ses contrôles.
 - Le lecteur remplit directement la fenêtre PiP. Le mode Studio de Twitch reste utilisable et son réglage n’est pas modifié.
 - Les correctifs de synchronisation récupérés avant cette mise à jour sont conservés.
 
-## Mise à jour 0.2.4 — Favoris
+## Mise à jour 0.2.4 - Favoris
 
 - **☆ / ★** ajoute ou retire la page courante des favoris.
 - Le menu **Favoris**, dans la barre de navigation et près de l’horloge, permet d’ouvrir une page dans la fenêtre actuelle ou une nouvelle fenêtre, et de la supprimer.
 - Les favoris sont partagés entre toutes les fenêtres et conservés après fermeture de l’application.
 
-## Mise à jour 0.2.5 — Shorts et TikTok
+## Mise à jour 0.2.5 - Shorts et TikTok
 
 - Prise en charge des vidéos verticales YouTube Shorts et TikTok, et des diaporamas photo TikTok.
 - Défilement à la molette, au pavé tactile et au toucher en mode Vidéo, avec une transition qui masque l’interface du site.
 - Cadre 9:16 stable pour les Shorts et fenêtres Vidéo + Compact réductibles jusqu’à 160 px de large.
 - Correction de la sélection des publications TikTok et du défilement dans les petites fenêtres ; les commandes natives des diaporamas restent utilisables.
 - Diagnostic vidéo activable depuis **⋯** ou l’icône PiP près de l’horloge, avec un rapport copiable pour analyser les problèmes de lecture et de défilement.
+
+## Version 1.0.0 - Studio
+
+- Interface graphite et ambre, barre Studio adaptée aux petites fenêtres et six couleurs d’accent dans **Apparence Studio**.
+- Nouveau logo et icônes Windows, sélection de l’adresse complète au premier clic et réglage du maintien au premier plan par fenêtre.
+- Salons Synchro avec bouton **Rejoindre** visible même pour les titres longs.
+- Fenêtre de mise à jour avec progression en direct et installation en un clic après vérification du téléchargement.

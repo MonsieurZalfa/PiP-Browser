@@ -37,10 +37,9 @@ const server = http.createServer((request, response) => {
   updater.logger = { info() {}, warn() {}, error() {}, debug() {} };
   const manager = createUpdateManager({
     app: { getVersion: () => adapter.version }, autoUpdater: updater,
-    dialog: { showMessageBox() { throw new Error('No UI in download test'); } },
   });
   try {
-    const result = await updater.checkForUpdates();
+    const result = await manager.check();
     assert.equal(result.isUpdateAvailable, true);
     const files = await result.downloadPromise;
     assert.equal(manager.state.status, 'downloaded');

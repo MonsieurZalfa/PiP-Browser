@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'">
+  <title>Contrôles Studio - PiP Browser</title>
+  <link rel="stylesheet" href="studio.css">
+  <link rel="stylesheet" href="studio-panel.css">
+</head>
+<body>
+  <section class="panel" role="dialog" aria-labelledby="panel-title">
+    <header>
+      <h1 id="panel-title" tabindex="-1"></h1>
+      <button type="button" id="dismiss" class="icon-button" title="Fermer le panneau · Échap" aria-label="Fermer le panneau">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="studio-icons.svg#close"/></svg>
+      </button>
+    </header>
+    <div id="controls"></div>
+    <p id="message" role="status" hidden></p>
+  </section>
+  <script src="studio.js"></script>
+  <script src="studio-panel-renderer.js"></script>
+</body>
+</html>

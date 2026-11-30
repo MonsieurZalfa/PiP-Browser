@@ -2,15 +2,15 @@
 
 ## Installation
 
-Lancer **release/PiP-Browser-Setup-0.2.0-x64.exe**. L'assistant installe l'application Windows pour l'utilisateur courant, propose le dossier d'installation, crée les raccourcis et une entrée de désinstallation. Quitter la version portable avant de lancer l'assistant, puis utiliser le raccourci du menu Démarrer.
+Télécharger [l’installateur Windows de PiP Browser 1.0.0](https://github.com/MonsieurZalfa/PiP-Browser/releases/tag/v1.0.0) et lancer **PiP-Browser-Setup-1.0.0-x64.exe**. L’assistant propose le dossier d’installation, crée les raccourcis et ajoute une entrée de désinstallation. Quitter la version portable avant de lancer l’assistant, puis utiliser le raccourci du menu Démarrer.
 
 Les données utilisateur (pages mémorisées, réglages et cookies) restent dans le même profil que la version portable. La désinstallation conserve ces données.
 
 ## Mises à jour dans l'application
 
-Une recherche a lieu dix secondes après le démarrage, puis toutes les six heures. Une nouvelle version est téléchargée en arrière-plan. Le bouton **↑** dans la barre supérieure et le menu près de l'horloge permettent de vérifier manuellement les versions ou de redémarrer pour installer un téléchargement terminé.
+Une recherche a lieu dix secondes après le démarrage, puis toutes les six heures. Une nouvelle version est téléchargée en arrière-plan. Ouvre **Mises à jour** dans le menu Studio ou dans le menu près de l’horloge pour suivre la progression.
 
-Le redémarrage exige une confirmation. Quitter normalement n'installe pas la mise à jour. Les erreurs réseau des recherches automatiques ne créent pas de fenêtre bloquante. En développement et dans les versions portables, ces commandes sont désactivées.
+Une fois le téléchargement vérifié, **Redémarrer et installer** lance l’installation depuis la même fenêtre. **Plus tard** permet de fermer le panneau et d’y revenir à ta convenance. En développement et dans la version portable, le panneau indique que la mise à jour intégrée est réservée à la version installée.
 
 ## Activation de la publication
 
@@ -18,13 +18,13 @@ Le flux public pointe sur **MonsieurZalfa/PiP-Browser** sur GitHub Releases. La 
 
 Le workflow **.github/workflows/release.yml** est prêt :
 1. Changer la version de package.json puis exécuter npm install --package-lock-only.
-2. Committer et pousser les sources, puis un tag correspondant à la version, par exemple v0.2.0.
+2. Committer et pousser les sources, puis un tag correspondant à la version, par exemple `v1.0.0`.
 3. GitHub Actions teste le projet, compile Windows, joint les trois fichiers à un brouillon, puis publie la version complète.
 
 Les trois fichiers à publier ensemble sont :
-- PiP-Browser-Setup-0.2.0-x64.exe
-- PiP-Browser-Setup-0.2.0-x64.exe.blockmap
-- latest.yml
+- `PiP-Browser-Setup-<version>-x64.exe`
+- `PiP-Browser-Setup-<version>-x64.exe.blockmap`
+- `latest.yml`
 
 Pour publier manuellement, joindre ces trois fichiers de la même compilation à une version GitHub publique et stable. Ne pas mélanger les fichiers de compilations différentes.
 

@@ -5,41 +5,57 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'">
   <title>PiP Browser</title>
+  <link rel="stylesheet" href="studio.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header>
-    <div class="titlebar">
-      <div class="drag-zone" title="Maintenir et glisser pour déplacer la fenêtre"><strong><img class="app-icon" src="../assets/icon.svg" alt="" draggable="false">PiP</strong><span>⠿ Déplacer la fenêtre</span></div>
-      <button id="updates" title="Vérifier les mises à jour" aria-label="Mises à jour">↑</button>
-      <button id="diagnostics" title="Diagnostic vidéo" aria-label="Diagnostic vidéo" aria-pressed="false">⋯</button>
-      <button id="smaller" title="Diminuer la taille" aria-label="Diminuer la taille">−</button>
-      <button id="larger" title="Augmenter la taille" aria-label="Augmenter la taille">＋</button>
-      <button id="reset-size" title="Revenir à une largeur de 640 pixels">640 px</button>
+  <header class="titlebar" aria-label="Navigation et fenêtre">
+    <div class="drag-zone" title="Maintenir et glisser pour déplacer la fenêtre">
+      <img class="app-icon" src="../assets/mark.svg" alt="" draggable="false"><strong>pip.</strong>
     </div>
     <div class="navigation">
-      <button id="back" title="Page précédente" aria-label="Page précédente">‹</button>
-      <button id="reload" title="Recharger" aria-label="Recharger">↻</button>
-      <form id="address-form"><input id="address" aria-label="Adresse internet" placeholder="Adresse internet" spellcheck="false"></form>
-      <button id="bookmark" title="Ajouter aux favoris" aria-label="Ajouter aux favoris" aria-pressed="false">☆</button>
-      <button id="bookmarks" title="Ouvrir les favoris">Favoris</button>
-      <button id="new" title="Nouvelle fenêtre · Ctrl+Alt+N" aria-label="Nouvelle fenêtre">＋</button>
-      <button id="close" title="Fermer cette fenêtre" aria-label="Fermer">×</button>
+      <button type="button" class="icon-button" id="back" title="Page précédente" aria-label="Page précédente" data-command="back" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="studio-icons.svg#back"/></svg></button>
+      <button type="button" class="icon-button" id="reload" title="Actualiser" aria-label="Actualiser" data-command="reload"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="studio-icons.svg#reload"/></svg></button>
+      <form id="address-form">
+        <span class="site-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="studio-icons.svg#globe"/></svg><img id="favicon" alt="" hidden></span>
+        <span id="address-preview" aria-hidden="true"></span>
+        <input id="address" type="text" aria-label="Adresse internet" aria-keyshortcuts="Control+L" placeholder="Adresse internet" spellcheck="false" autocomplete="off">
+      </form>
+      <button type="button" class="icon-button" id="bookmark" title="Ajouter aux favoris" aria-label="Ajouter aux favoris" data-command="bookmark" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="studio-icons.svg#star"/></svg></button>
     </div>
-    <div class="settings">
-      <label title="Opacité de cette fenêtre">Opacité <input id="opacity" type="range" min="20" max="100" value="100"><output id="opacity-value">100 %</output></label>
-      <button id="video" title="Isoler le lecteur sur YouTube, Shorts, Twitch ou TikTok · Double clic droit dans la page : vidéo + compact / normal" aria-pressed="false">Vidéo</button>
-      <button id="compact" title="Masquer les commandes · Ctrl+Alt+B">Compact</button>
-      <button id="game" title="Laisser les clics traverser · Ctrl+Alt+G">Jeu</button>
-      <button id="sync" title="Synchro guilde : regarder la même vidéo que les autres membres" aria-pressed="false">Synchro</button>
-      <span class="ratio">16:9</span>
+    <button type="button" class="icon-button" id="pin" title="Maintenir au premier plan" aria-label="Maintenir au premier plan" data-command="pin" aria-pressed="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="studio-icons.svg#pin"/></svg></button>
+    <button type="button" class="icon-button" id="bookmarks" title="Favoris" aria-label="Favoris" data-panel="bookmarks" aria-haspopup="dialog" aria-expanded="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="studio-icons.svg#library"/></svg></button>
+    <button type="button" class="icon-button" id="new" title="Nouvelle fenêtre" aria-label="Nouvelle fenêtre" data-command="new"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="studio-icons.svg#new"/></svg></button>
+    <button type="button" class="icon-button" id="menu" title="Menu principal" aria-label="Menu principal" data-panel="menu" aria-haspopup="dialog" aria-expanded="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="studio-icons.svg#menu"/></svg></button>
+    <div class="window-actions" role="group" aria-label="Commandes de la fenêtre">
+      <button type="button" class="icon-button" id="smaller" title="Diminuer la taille" aria-label="Diminuer la taille" data-command="smaller"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="studio-icons.svg#minus"/></svg></button>
+      <button type="button" class="icon-button" id="larger" title="Augmenter la taille" aria-label="Augmenter la taille" data-command="larger"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="studio-icons.svg#plus"/></svg></button>
+      <button type="button" class="icon-button" id="close" title="Fermer cette fenêtre" aria-label="Fermer cette fenêtre" data-command="close"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="studio-icons.svg#close"/></svg></button>
     </div>
   </header>
+  <div id="status" role="status"></div>
+  <footer class="dock" aria-label="Contrôles Studio">
+    <div class="studio">
+      <div class="segments" role="group" aria-label="Modes">
+        <button type="button" class="segment" id="video" title="Isoler le lecteur sur YouTube, Shorts, Twitch ou TikTok" aria-label="Vidéo" aria-pressed="false" data-command="video"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="studio-icons.svg#video"/></svg><span>Vidéo</span></button>
+        <button type="button" class="segment" id="compact" title="Masquer les commandes · Ctrl+Alt+B" aria-label="Compact" aria-pressed="false" data-command="compact"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="studio-icons.svg#compact"/></svg><span>Compact</span></button>
+        <button type="button" class="segment" id="game" title="Laisser les clics traverser · Ctrl+Alt+G" aria-label="Jeu" aria-pressed="false" data-command="game"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="studio-icons.svg#game"/></svg><span>Jeu</span></button>
+        <button type="button" class="segment" id="sync" title="Ouvrir la synchronisation de guilde" aria-label="Synchro" aria-pressed="false" data-command="sync"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="studio-icons.svg#sync"/></svg><span>Synchro</span></button>
+      </div>
+      <button type="button" id="modes" class="mode-picker" data-panel="modes" aria-haspopup="dialog" aria-expanded="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="studio-icons.svg#video"/></svg><span>Modes</span><svg class="icon disclosure" viewBox="0 0 24 24" aria-hidden="true"><use href="studio-icons.svg#chevron"/></svg></button>
+      <label class="opacity-control" title="Opacité de cette fenêtre">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="studio-icons.svg#opacity"/></svg><input id="opacity" class="range" type="range" min="20" max="100" value="100" aria-label="Opacité de cette fenêtre"><output id="opacity-value" for="opacity">100 %</output>
+      </label>
+      <button type="button" class="icon-button" id="opacity-panel" title="Régler l’opacité" aria-label="Régler l’opacité" data-panel="opacity" aria-haspopup="dialog" aria-expanded="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="studio-icons.svg#opacity"/></svg></button>
+      <button type="button" id="dimensions" class="dimensions" title="Dimensions et proportions" data-panel="dimensions" aria-haspopup="dialog" aria-expanded="false"><span class="width"></span><span class="ratio">16:9</span><svg class="icon disclosure" viewBox="0 0 24 24" aria-hidden="true"><use href="studio-icons.svg#chevron"/></svg></button>
+      <button type="button" class="icon-button" id="options" title="Options Studio" aria-label="Options Studio" data-panel="options" aria-haspopup="dialog" aria-expanded="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="studio-icons.svg#settings"/></svg></button>
+    </div>
+  </footer>
   <div id="resize-handles" aria-hidden="true">
     <div data-edge="top"></div><div data-edge="bottom"></div><div data-edge="left"></div><div data-edge="right"></div>
     <div data-edge="top-left"></div><div data-edge="top-right"></div><div data-edge="bottom-left"></div><div data-edge="bottom-right"></div>
   </div>
-  <div id="status" role="status"></div>
+  <script src="studio.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

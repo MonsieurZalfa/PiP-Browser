@@ -80,7 +80,7 @@ app.whenReady().then(async () => {
     win.setContentSize(384, heightForWidth(384, false));
     await delay(100);
     assert.equal(await win.webContents.executeJavaScript(`(() => {
-      const ids = ['address', 'bookmark', 'bookmarks', 'new', 'close'];
+      const ids = ['address', 'bookmark', 'bookmarks', 'menu', 'close'];
       return ids.every(id => {
         const rect = document.getElementById(id).getBoundingClientRect();
         return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth;
@@ -255,7 +255,7 @@ app.whenReady().then(async () => {
     await command('reset-size');
     assert.ok(Math.abs(win.getContentSize()[0] - 640) <= 2);
     const dragWidth = await win.webContents.executeJavaScript("document.querySelector('.drag-zone').getBoundingClientRect().width");
-    assert.ok(dragWidth > 300);
+    assert.ok(dragWidth >= 28, 'the logo remains a usable drag target');
     const beforeMove = win.getPosition();
     const beforeMoveSize = win.getSize();
     await command('move-start', { x: 200, y: 100 });

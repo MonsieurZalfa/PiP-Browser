@@ -35,14 +35,18 @@ function show(section) {
 function renderRooms(rooms) {
   $('rooms').replaceChildren(...rooms.map(room => {
     const item = document.createElement('li');
+    const details = document.createElement('div');
+    details.className = 'room-details';
     const name = document.createElement('span');
-    name.className = 'grow';
+    name.className = 'truncate';
     name.textContent = room.name;
+    name.title = room.name;
     const playing = document.createElement('span');
-    playing.className = 'by';
+    playing.className = 'by truncate';
     playing.textContent = room.video_title ? `${room.playing ? '▶' : '⏸'} ${room.video_title}` : room.id;
-    playing.classList.add('grow');
-    item.append(name, playing, button('Rejoindre', `Code ${room.id}`, () => command('join-room', room.id)));
+    playing.title = room.video_title || room.id;
+    details.append(name, playing);
+    item.append(details, button('Rejoindre', `Code ${room.id}`, () => command('join-room', room.id)));
     return item;
   }));
 }
@@ -52,11 +56,11 @@ function renderQueue(queue, canManage) {
   $('queue').replaceChildren(...queue.map(entry => {
     const item = document.createElement('li');
     const title = document.createElement('span');
-    title.className = 'grow';
+    title.className = 'grow truncate';
     title.textContent = entry.title;
     title.title = entry.title;
     const by = document.createElement('span');
-    by.className = 'by';
+    by.className = 'by truncate';
     by.textContent = entry.added_by_name;
     item.append(title, by, button('▶', 'Lire maintenant pour tout le salon', () => command('play-item', entry.id)));
     if (entry.mine || canManage) item.append(button('✕', 'Retirer de la liste', () => command('remove-item', entry.id)));
@@ -65,6 +69,7 @@ function renderQueue(queue, canManage) {
 }
 
 window.pipSync.onState(state => {
+  studio.applyAccent(state.accent);
   current = state;
   $('enabled').checked = state.enabled;
   $('enabled').disabled = !state.configured;
