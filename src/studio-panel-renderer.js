@@ -180,7 +180,7 @@ const panels = {
       next.click();
     });
     controls.append(grid);
-    addAction('Restaurer Ambre Studio', 'reset', 'accent', state.accents[0].id);
+    addAction('Restaurer l’accent par défaut', 'reset', 'accent', state.defaultAccentId);
     return next => picks.forEach(({ button, mark, id }) => {
       const active = id === next.accent.id;
       mark(active);

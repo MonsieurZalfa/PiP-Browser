@@ -1,6 +1,6 @@
 {
   "name": "pip-browser",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Mini navigateur flottant pour Windows",
   "main": "src/main.js",

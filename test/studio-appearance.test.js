@@ -6,12 +6,12 @@ const path = require('node:path');
 const { ACCENTS, loadAppearance, faviconFromPage } = require('../src/studio-appearance');
 const { sanitizeSavedWindow } = require('../src/core');
 
-test('Studio defaults to amber and persists only recognized accents', t => {
+test('Studio defaults to silver and persists only recognized accents', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pip-studio-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'appearance.json');
   const appearance = loadAppearance(file);
-  assert.equal(appearance.accent.id, 'amber');
+  assert.equal(appearance.accent.id, 'silver');
   for (const { id } of ACCENTS) {
     appearance.set(id);
     assert.equal(loadAppearance(file).accent.id, id);
@@ -21,7 +21,7 @@ test('Studio defaults to amber and persists only recognized accents', t => {
   appearance.set('amber');
   assert.equal(loadAppearance(file).accent.id, 'amber');
   fs.writeFileSync(file, '{"accent":"unknown"}');
-  assert.equal(loadAppearance(file).accent.id, 'amber');
+  assert.equal(loadAppearance(file).accent.id, 'silver');
 });
 
 test('old windows stay pinned and a saved unpinned window remains unpinned', () => {

@@ -2,7 +2,7 @@
 
 ## Installation
 
-Télécharger [l’installateur Windows de PiP Browser 1.0.0](https://github.com/MonsieurZalfa/PiP-Browser/releases/tag/v1.0.0) et lancer **PiP-Browser-Setup-1.0.0-x64.exe**. L’assistant propose le dossier d’installation, crée les raccourcis et ajoute une entrée de désinstallation. Quitter la version portable avant de lancer l’assistant, puis utiliser le raccourci du menu Démarrer.
+Télécharger [l’installateur Windows de PiP Browser 1.0.1](https://github.com/MonsieurZalfa/PiP-Browser/releases/tag/v1.0.1) et lancer **PiP-Browser-Setup-1.0.1-x64.exe**. L’assistant propose le dossier d’installation, crée les raccourcis et ajoute une entrée de désinstallation. Quitter la version portable avant de lancer l’assistant, puis utiliser le raccourci du menu Démarrer.
 
 Les données utilisateur (pages mémorisées, réglages et cookies) restent dans le même profil que la version portable. La désinstallation conserve ces données.
 
@@ -18,7 +18,7 @@ Le flux public pointe sur **MonsieurZalfa/PiP-Browser** sur GitHub Releases. La 
 
 Le workflow **.github/workflows/release.yml** est prêt :
 1. Changer la version de package.json puis exécuter npm install --package-lock-only.
-2. Committer et pousser les sources, puis un tag correspondant à la version, par exemple `v1.0.0`.
+2. Committer et pousser les sources, puis un tag correspondant à la version, par exemple `v1.0.1`.
 3. GitHub Actions teste le projet, compile Windows, joint les trois fichiers à un brouillon, puis publie la version complète.
 
 Les trois fichiers à publier ensemble sont :

@@ -8,7 +8,7 @@ Une seule fenêtre s’ouvre au démarrage, sur la première page mémorisée ou
 
 ## Lancer
 
-[Télécharger PiP Browser 1.0.0 pour Windows](https://github.com/MonsieurZalfa/PiP-Browser/releases/tag/v1.0.0)
+[Télécharger PiP Browser 1.0.1 pour Windows](https://github.com/MonsieurZalfa/PiP-Browser/releases/tag/v1.0.1)
 
 Prérequis : Node.js LTS et npm.
 
@@ -124,7 +124,7 @@ Quitte l’ancienne version depuis le menu près de l’horloge, puis lance `PiP
 
 L’application dispose de sa propre icône PiP, intégrée à l’exécutable Windows, aux fenêtres et à la zone près de l’horloge. Lance `PiP Browser 0.1.6.exe` après avoir quitté l’ancienne version.
 
-Les sources de l’icône sont dans `assets/icon.svg`. Pour régénérer les fichiers PNG et ICO multirésolution sous Windows : `./scripts/build-icons.ps1`.
+Le dessin de l’icône Découpe se trouve dans `assets/icon.svg`. Sous Windows, `./scripts/build-icons.ps1` régénère les PNG et l’ICO multirésolution à partir de ce SVG avec l’Electron du projet.
 
 ## Mise à jour 0.1.7
 
@@ -175,3 +175,8 @@ La première version est publiée sur [GitHub Releases](https://github.com/Monsi
 - Nouveau logo et icônes Windows, sélection de l’adresse complète au premier clic et réglage du maintien au premier plan par fenêtre.
 - Salons Synchro avec bouton **Rejoindre** visible même pour les titres longs.
 - Fenêtre de mise à jour avec progression en direct et installation en un clic après vérification du téléchargement.
+
+## Version 1.0.1 - Découpe
+
+- Logo Découpe dans les fenêtres de PiP Browser et les icônes Windows.
+- Accent Argent par défaut dans Studio. Les préférences d’apparence déjà enregistrées sont conservées.

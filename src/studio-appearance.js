@@ -1,14 +1,14 @@
 const fs = require('node:fs');
 
+const DEFAULT_ACCENT = Object.freeze({ id: 'silver', label: 'Argent', color: '#dedfe2' });
 const ACCENTS = Object.freeze([
   { id: 'amber', label: 'Ambre Studio', color: '#eca95f' },
   { id: 'mint', label: 'Menthe', color: '#80d8c4' },
   { id: 'lavender', label: 'Lavande', color: '#bda5ff' },
   { id: 'azure', label: 'Azur', color: '#72a9fa' },
   { id: 'coral', label: 'Corail', color: '#ef858d' },
-  { id: 'silver', label: 'Argent', color: '#dedfe2' },
+  DEFAULT_ACCENT,
 ]);
-const DEFAULT_ACCENT = ACCENTS[0];
 
 function loadAppearance(file) {
   let accent = DEFAULT_ACCENT;

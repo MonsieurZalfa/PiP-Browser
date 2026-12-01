@@ -9,7 +9,7 @@ const { createSyncManager, createFileStorage } = require('./sync');
 const { parseYoutubeVideo, watchUrl, sanitizeSyncSettings } = require('./sync-core');
 const { createBookmarkStore } = require('./bookmarks');
 const { createVideoDiagnostics, installPageDiagnostics } = require('./video-diagnostics');
-const { ACCENTS, loadAppearance, faviconFromPage } = require('./studio-appearance');
+const { ACCENTS, DEFAULT_ACCENT, loadAppearance, faviconFromPage } = require('./studio-appearance');
 const { createStudioPanel } = require('./studio-panel');
 
 const windows = new Map();
@@ -638,7 +638,7 @@ function createWindow(saved) {
     ...browserState(record),
     content: view.getBounds(),
     window: win.getContentBounds(),
-    accents: kind === 'appearance' ? ACCENTS : undefined,
+    ...(kind === 'appearance' && { accents: ACCENTS, defaultAccentId: DEFAULT_ACCENT.id }),
     bookmarks: kind === 'bookmarks' ? bookmarkStore.list().map(item => ({ ...item, favicon: favicons.get(item.url) })) : undefined,
   }));
   const ratioTimer = setInterval(() => { refreshAspectRatio(record); captureVideoDiagnostic(record); }, 750);

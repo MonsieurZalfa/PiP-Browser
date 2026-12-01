@@ -50,7 +50,7 @@
   --text: #f5f2ee;
   --secondary: #a9b3b5;
   --muted: #899497;
-  --accent: #eca95f;
+  --accent: #dedfe2;
   --accent-hover: color-mix(in srgb, var(--accent) 82%, white);
   --accent-pressed: color-mix(in srgb, var(--accent) 84%, #70481e);
   --accent-subtle: color-mix(in srgb, var(--accent) 13%, var(--graphite));

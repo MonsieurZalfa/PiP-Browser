@@ -144,13 +144,14 @@ app.whenReady().then(async () => {
     await capture('menu');
     await panelClick('[data-panel="appearance"]');
     await until(() => panelJs('document.querySelector("h1").textContent === "Apparence Studio"'), 'appearance panel');
+    assert.equal(await panelJs('document.querySelector("[data-accent=silver]").getAttribute("aria-checked")'), 'true');
     await panelClick('[data-accent="mint"]');
     await until(() => js('document.documentElement.style.getPropertyValue("--accent") === "#80d8c4"'), 'accent applies to the shell');
     assert.equal(JSON.parse(fs.readFileSync(path.join(profile, 'appearance.json'), 'utf8')).accent, 'mint');
     assert.equal(await panelJs('document.querySelector("[data-accent=mint]").getAttribute("aria-checked")'), 'true');
     await capture('apparence-menthe');
     await panelClick('button[data-action="accent"]:last-child:not([role])');
-    await until(() => js('document.documentElement.style.getPropertyValue("--accent") === "#eca95f"'), 'reset restores amber');
+    await until(() => js('document.documentElement.style.getPropertyValue("--accent") === "#dedfe2"'), 'reset restores silver');
     await dismiss('menu');
 
     await click('pin');
